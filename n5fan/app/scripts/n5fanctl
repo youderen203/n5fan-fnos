@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""
+n5fanctl — 铭凡 N5 Pro 飞牛风扇控制命令行工具。
+
+用法:
+  n5fanctl status [--json]
+  n5fanctl mode <ec_auto|quiet|balanced|performance|custom|fixed>
+  n5fanctl set <cpu|ssd|hdd|pcie> <percent>
+  n5fanctl auto
+  n5fanctl test <cpu|ssd|hdd|pcie>
+  n5fanctl experimental <on|off>
+  n5fanctl kmod <status|build|load|unload|rebuild|install-headers>
+"""
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import socket
+import subprocess
+import sys
+
+DEFAULT_SOCKET = os.environ.get("N5FAN_SOCKET", "/var/apps/n5fan/target/app.sock")
+SCRIPT_DIR = os.path.dirname(os.path.realpath(__file__))
+
+
+class UnixHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, socket_path: str, timeout: float = 10.0):
+        super().__init__("localhost", timeout=timeout)
+        self._socket_path = socket_path
+
+    def connect(self) -> None:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(self.timeout)
+        s.connect(self._socket_path)
+        self.sock = s
+
+
+def api_call(method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
+    conn = UnixHTTPConnection(DEFAULT_SOCKET, timeout=15.0)
+    headers = {"X-Trim-Isadmin": "true"} if os.geteuid() == 0 else {}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    conn.request(method, path, body=data, headers=headers)
+    resp = conn.getresponse()
+    raw = resp.read().decode("utf-8", errors="replace")
+    conn.close()
+    try:
+        return resp.status, json.loads(raw)
+    except ValueError:
+        return resp.status, {"ok": False, "raw": raw}
+
+
+def print_status(st: dict) -> None:
+    b = st.get("board", {})
+    be = st.get("backend", {})
+    print(f"硬件平台 : {b.get('profile_label', '-')}  (BIOS {b.get('bios_version', '-')}, EC {b.get('ec_firmware_release', '-')})")
+    print(f"当前后端 : {be.get('display_name', '-')} | 可写={be.get('writable')} | 模式={st.get('mode')}")
+    print("-" * 72)
+    print(f"{'通道':<12} {'转速(RPM)':>10} {'PWM':>8} {'模式':>10} {'控制温度':>10} {'状态'}")
+    for fid in ("cpu", "ssd", "hdd", "pcie"):
+        f = st.get("fans", {}).get(fid, {})
+        z = st.get("zones", {}).get(fid, {})
+        rpm_s = "无测速" if not f.get("has_tach", True) else (f"{f['rpm']}" if f.get("rpm") is not None else "-")
+        pwm_s = f"{f['pwm_pct']}%" if f.get("pwm_pct") is not None else "EC自动"
+        t_s = "休眠" if z.get("all_standby") else (f"{z['control_temp_c']}°C" if z.get("control_temp_c") is not None else "-")
+        note = z.get("failsafe_reason") or z.get("source_used") or ""
+        print(f"{f.get('name', fid):<12} {rpm_s:>10} {pwm_s:>8} {z.get('effective_mode', '-'):>10} {t_s:>10}  {note}")
+    alerts = st.get("alerts") or []
+    if alerts:
+        print("-" * 72)
+        for a in alerts:
+            print(f"[告警/{a.get('severity')}] {a.get('message')}")
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+
+    cmd = args[0]
+    if cmd == "kmod":
+        sub = args[1:] or ["status"]
+        return subprocess.call(["bash", os.path.join(SCRIPT_DIR, "n5fan-kmod"), *sub])
+
+    if cmd == "auto" and not os.path.exists(DEFAULT_SOCKET):
+        return subprocess.call(["bash", os.path.join(SCRIPT_DIR, "n5fan-restore")])
+
+    try:
+        if cmd == "status":
+            code, data = api_call("GET", "/api/status")
+            if "--json" in args:
+                print(json.dumps(data, ensure_ascii=False, indent=2))
+            else:
+                print_status(data)
+            return 0 if code == 200 else 1
+
+        if cmd == "mode" and len(args) >= 2:
+            code, data = api_call("POST", "/api/mode", {"mode": args[1]})
+            print(json.dumps(data, ensure_ascii=False))
+            return 0 if code == 200 and data.get("ok") else 1
+
+        if cmd == "set" and len(args) >= 3:
+            code, data = api_call("POST", "/api/zone/fixed", {"fan": args[1], "pwm_pct": float(args[2])})
+            print(json.dumps(data, ensure_ascii=False))
+            return 0 if code == 200 and data.get("ok") else 1
+
+        if cmd == "auto":
+            code, data = api_call("POST", "/api/restore", {})
+            print(json.dumps(data, ensure_ascii=False))
+            return 0 if code == 200 and data.get("ok") else 1
+
+        if cmd == "test" and len(args) >= 2:
+            code, data = api_call("POST", "/api/test", {"fan": args[1]})
+            print(json.dumps(data, ensure_ascii=False))
+            return 0 if code == 200 and data.get("ok") else 1
+
+        if cmd == "experimental" and len(args) >= 2:
+            en = args[1].lower() in ("on", "1", "true", "yes")
+            code, data = api_call("POST", "/api/experimental", {"enable": en})
+            print(json.dumps(data, ensure_ascii=False))
+            return 0 if code == 200 and data.get("ok") else 1
+
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    except OSError as exc:
+        print(f"无法连接 n5fand ({DEFAULT_SOCKET}): {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,414 @@
+#!/bin/bash
+# ============================================================
+# n5fan-kmod — minisforum_n5_it5571 内核驱动编译与生命周期管理
+#
+# 用法:
+#   n5fan-kmod status [--json]
+#   n5fan-kmod build
+#   n5fan-kmod load [--experimental-write]
+#   n5fan-kmod unload
+#   n5fan-kmod rebuild [--experimental-write]
+#   n5fan-kmod ensure-loaded
+#   n5fan-kmod install-headers
+# ============================================================
+set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+# shellcheck source=n5fan-lib
+source "${SCRIPT_DIR}/n5fan-lib"
+
+KVER="$(uname -r)"
+KDIR="/lib/modules/${KVER}/build"
+CACHE_DIR="${N5FAN_PKGVAR}/kmod/${KVER}"
+KO_CACHED="${CACHE_DIR}/${N5FAN_MODNAME}.ko"
+KO_HASH_FILE="${CACHE_DIR}/${N5FAN_MODNAME}.src.sha256"
+BUILD_IMAGE="${N5FAN_BUILD_IMAGE:-n5fan-build:latest}"
+
+log()  { echo "[n5fan-kmod] $*"; }
+err()  { echo "[n5fan-kmod] ERROR: $*" >&2; }
+
+src_sha256() {
+  local src="${N5FAN_KMOD_SRC}/${N5FAN_MODNAME}.c"
+  [ -f "${src}" ] || return 1
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "${src}" | awk '{print $1}'
+  else
+    python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "${src}"
+  fi
+}
+
+cache_is_fresh() {
+  [ -f "${KO_CACHED}" ] || return 1
+  [ -f "${KO_HASH_FILE}" ] || return 1
+  local want have
+  want="$(src_sha256 2>/dev/null || true)"
+  have="$(tr -d '[:space:]' < "${KO_HASH_FILE}" 2>/dev/null || true)"
+  [ -n "${want}" ] && [ "${want}" = "${have}" ]
+}
+
+find_hwmon_dir() {
+  local h
+  for h in /sys/class/hwmon/hwmon*; do
+    [ -d "${h}" ] || continue
+    if [ "$(cat "${h}/name" 2>/dev/null || true)" = "${N5FAN_MODNAME}" ]; then
+      echo "${h}"
+      return 0
+    fi
+  done
+  return 1
+}
+
+is_loaded() {
+  grep -q "^${N5FAN_MODNAME} " /proc/modules 2>/dev/null
+}
+
+current_exp_write() {
+  local p="/sys/module/${N5FAN_MODNAME}/parameters/experimental_write"
+  if [ -r "${p}" ]; then
+    local v
+    v="$(tr -d '[:space:]' < "${p}" 2>/dev/null || true)"
+    case "${v}" in Y|y|1|true) echo "true" ;; *) echo "false" ;; esac
+  else
+    echo "false"
+  fi
+}
+
+detect_kernel_gcc_major() {
+  local f gccv=""
+  for f in "${KDIR}/.config" "${KDIR}/include/config/auto.conf" "/boot/config-${KVER}"; do
+    if [ -r "${f}" ]; then
+      gccv="$(sed -n 's/^CONFIG_GCC_VERSION=//p' "${f}" | head -1 | tr -d '[:space:]')"
+      [ -n "${gccv}" ] && break
+    fi
+  done
+  if [ -n "${gccv}" ] && [ "${gccv}" -gt 0 ] 2>/dev/null; then
+    echo $(( gccv / 10000 ))
+  else
+    echo "0"
+  fi
+}
+
+detect_host_compiler() {
+  local want_maj="$1" cand maj
+  if [ "${want_maj}" -gt 0 ] && command -v "gcc-${want_maj}" >/dev/null 2>&1; then
+    echo "gcc-${want_maj}"
+    return 0
+  fi
+  if command -v gcc >/dev/null 2>&1; then
+    maj="$(gcc -dumpversion 2>/dev/null | cut -d. -f1 || echo 0)"
+    if [ "${want_maj}" -eq 0 ] || [ "${maj}" = "${want_maj}" ]; then
+      echo "gcc"
+      return 0
+    fi
+    # Fallback: host gcc exists even if minor/major differs; caller may prefer docker if available
+    echo "gcc-mismatch:${maj}"
+    return 1
+  fi
+  return 1
+}
+
+have_docker() {
+  command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1
+}
+
+pick_docker_image() {
+  if docker image inspect "${BUILD_IMAGE}" >/dev/null 2>&1; then
+    echo "${BUILD_IMAGE}"
+    return 0
+  fi
+  return 1
+}
+
+cmd_status() {
+  local as_json="false"
+  [ "${1:-}" = "--json" ] && as_json="true"
+
+  local board prod bios ec_rel loaded hwmon_path exp_w headers_ok cached_ok sb="unknown"
+  board="$(n5_read_dmi board_name)"
+  prod="$(n5_read_dmi product_name)"
+  bios="$(n5_read_dmi bios_version)"
+  ec_rel="$(n5_read_dmi ec_firmware_release)"
+  loaded="false"; is_loaded && loaded="true"
+  hwmon_path="$(find_hwmon_dir || true)"
+  exp_w="$(current_exp_write)"
+  headers_ok="false"; [ -d "${KDIR}" ] && [ -f "${KDIR}/Makefile" ] && headers_ok="true"
+  cached_ok="false"; [ -f "${KO_CACHED}" ] && cached_ok="true"
+  local pwm_visible="false"
+  [ -n "${hwmon_path}" ] && [ -f "${hwmon_path}/pwm1" ] && pwm_visible="true"
+  local host_gcc="false"; command -v gcc >/dev/null 2>&1 && command -v make >/dev/null 2>&1 && host_gcc="true"
+  local docker_ok="false"; have_docker && docker_ok="true"
+  local kmaj; kmaj="$(detect_kernel_gcc_major)"
+
+  if command -v mokutil >/dev/null 2>&1; then
+    if mokutil --sb-state 2>/dev/null | grep -qi 'enabled'; then sb="enabled"; else sb="disabled"; fi
+  fi
+
+  if [ "${as_json}" = "true" ]; then
+    python3 -c '
+import json, sys
+print(json.dumps({
+    "kernel": sys.argv[1],
+    "board_name": sys.argv[2],
+    "product_name": sys.argv[3],
+    "bios_version": sys.argv[4],
+    "ec_firmware_release": sys.argv[5],
+    "loaded": sys.argv[6] == "true",
+    "hwmon_path": sys.argv[7],
+    "pwm_visible": sys.argv[8] == "true",
+    "experimental_write_param": sys.argv[9] == "true",
+    "headers_ok": sys.argv[10] == "true",
+    "headers_dir": sys.argv[11],
+    "ko_cached": sys.argv[12] == "true",
+    "ko_path": sys.argv[13],
+    "host_toolchain": sys.argv[14] == "true",
+    "docker_available": sys.argv[15] == "true",
+    "kernel_gcc_major": int(sys.argv[16] or 0),
+    "secure_boot": sys.argv[17],
+}, ensure_ascii=False))
+' "${KVER}" "${board}" "${prod}" "${bios}" "${ec_rel}" "${loaded}" "${hwmon_path}" \
+  "${pwm_visible}" "${exp_w}" "${headers_ok}" "${KDIR}" "${cached_ok}" "${KO_CACHED}" \
+  "${host_gcc}" "${docker_ok}" "${kmaj}" "${sb}"
+  else
+    echo "kernel:           ${KVER}"
+    echo "board/product:    ${board} / ${prod} (BIOS ${bios}, EC ${ec_rel})"
+    echo "module loaded:    ${loaded} (experimental_write=${exp_w}, pwm_visible=${pwm_visible})"
+    echo "hwmon path:       ${hwmon_path:-<none>}"
+    echo "kernel headers:   ${headers_ok} (${KDIR})"
+    echo "cached .ko:       ${cached_ok} (${KO_CACHED})"
+    echo "host gcc/make:    ${host_gcc} (kernel gcc major=${kmaj})"
+    echo "docker available: ${docker_ok}"
+    echo "secure boot:      ${sb}"
+  fi
+}
+
+cmd_install_headers() {
+  if [ -d "${KDIR}" ] && [ -f "${KDIR}/Makefile" ]; then
+    log "当前内核头文件已就绪: ${KDIR}"
+    return 0
+  fi
+  if ! command -v apt-get >/dev/null 2>&1; then
+    err "未检测到 apt-get，请手动安装当前内核头文件 linux-headers-${KVER}"
+    return 1
+  fi
+  log "正在尝试通过 apt 安装 linux-headers-${KVER}..."
+  DEBIAN_FRONTEND=noninteractive apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y "linux-headers-${KVER}"
+}
+
+cmd_build() {
+  local fast_only="false"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --fast) fast_only="true" ;;
+    esac
+    shift
+  done
+
+  if [ ! -f "${N5FAN_KMOD_SRC}/${N5FAN_MODNAME}.c" ]; then
+    err "驱动源码缺失: ${N5FAN_KMOD_SRC}/${N5FAN_MODNAME}.c"
+    return 1
+  fi
+  if [ ! -d "${KDIR}" ] || [ ! -f "${KDIR}/Makefile" ]; then
+    err "缺少当前内核头文件 ${KDIR}。请点击「安装内核头文件」或执行 apt install linux-headers-${KVER}。"
+    return 2
+  fi
+
+  local want_maj workdir host_cc rc=1
+  want_maj="$(detect_kernel_gcc_major)"
+  log "开始编译 ${N5FAN_MODNAME}.ko（目标内核: ${KVER}, CONFIG_GCC_VERSION 主版本: ${want_maj}, fast=${fast_only}）"
+
+  workdir="$(mktemp -d /tmp/n5fan-kmod-build.XXXXXX)"
+  trap 'rm -rf "${workdir:-}"; trap - RETURN' RETURN
+  cp "${N5FAN_KMOD_SRC}/${N5FAN_MODNAME}.c" "${N5FAN_KMOD_SRC}/Makefile" "${workdir}/"
+
+  # 策略 1: 宿主机已具备匹配版本的 gcc + make（最快，约 2 秒）
+  if command -v make >/dev/null 2>&1; then
+    if host_cc="$(detect_host_compiler "${want_maj}")"; then
+      log "使用宿主机工具链编译: make CC=${host_cc}"
+      if make -C "${KDIR}" M="${workdir}" CC="${host_cc}" modules; then
+        rc=0
+      fi
+    fi
+  fi
+
+  # 策略 2: 容器化多版本 GCC 编译（--fast 模式下仅复用已有镜像，绝不在安装/启动时联网 docker build 卡死）
+  if [ "${rc}" -ne 0 ] && have_docker; then
+    local img=""
+    img="$(pick_docker_image || true)"
+    if [ -z "${img}" ] && [ "${fast_only}" = "false" ] && [ -f "${N5FAN_KMOD_SRC}/Dockerfile.n5fan-build" ]; then
+      log "本地尚无编译镜像，正在构建 ${BUILD_IMAGE}（首次需要联网拉取基础镜像）..."
+      if docker build -t "${BUILD_IMAGE}" -f "${N5FAN_KMOD_SRC}/Dockerfile.n5fan-build" "${N5FAN_KMOD_SRC}"; then
+        img="${BUILD_IMAGE}"
+      fi
+    elif [ -z "${img}" ] && [ "${fast_only}" = "true" ]; then
+      log "快速模式跳过联网构建 Docker 镜像；可在应用「驱动与诊断」页点击「编译并加载内核驱动」执行完整构建。"
+    fi
+    if [ -n "${img}" ]; then
+      log "使用容器镜像编译: ${img} (gcc-${want_maj})"
+      local mnt=(-v "/lib/modules/${KVER}:/lib/modules/${KVER}:ro")
+      [ -d /usr/src ] && mnt+=(-v "/usr/src:/usr/src:ro")
+      if docker run --rm \
+        -e "MAJ=${want_maj}" \
+        -e "KDIR=${KDIR}" \
+        "${mnt[@]}" \
+        -v "${workdir}:/build" -w /build \
+        "${img}" \
+        bash -lc 'CC=$(command -v gcc-$MAJ || command -v gcc); echo "[container] compiler=$CC"; make -C "$KDIR" M=/build CC="$CC" modules'; then
+        rc=0
+      fi
+    fi
+  fi
+
+  # 策略 3: 宿主机 gcc 存在但主版本略有差异时尝试兜底
+  if [ "${rc}" -ne 0 ] && command -v make >/dev/null 2>&1 && command -v gcc >/dev/null 2>&1; then
+    log "尝试使用宿主机默认 gcc 兜底编译..."
+    if make -C "${KDIR}" M="${workdir}" modules; then
+      rc=0
+    fi
+  fi
+
+  if [ "${rc}" -ne 0 ] || [ ! -f "${workdir}/${N5FAN_MODNAME}.ko" ]; then
+    err "编译失败：需要宿主机 gcc/make 或 Docker 环境，以及匹配的内核头文件。"
+    return 1
+  fi
+
+  # 校验 vermagic 必须匹配当前内核
+  if command -v modinfo >/dev/null 2>&1; then
+    local vm
+    vm="$(modinfo -F vermagic "${workdir}/${N5FAN_MODNAME}.ko" 2>/dev/null || true)"
+    log "编译产物 vermagic: ${vm}"
+    case "${vm}" in
+      "${KVER}"*) : ;;
+      *)
+        err "vermagic 与当前内核 ${KVER} 不一致，拒绝缓存！"
+        return 1
+        ;;
+    esac
+  fi
+
+  mkdir -p "${CACHE_DIR}"
+  cp -f "${workdir}/${N5FAN_MODNAME}.ko" "${KO_CACHED}"
+  chmod 644 "${KO_CACHED}"
+  src_sha256 > "${KO_HASH_FILE}" 2>/dev/null || true
+  log "编译成功，已缓存至: ${KO_CACHED}"
+  return 0
+}
+
+cmd_unload() {
+  if ! is_loaded; then
+    log "模块 ${N5FAN_MODNAME} 未加载"
+    return 0
+  fi
+  # 卸载前无条件先恢复 EC 自动
+  bash "${N5FAN_SCRIPTS}/n5fan-restore" || true
+  log "正在卸载模块 ${N5FAN_MODNAME}..."
+  if rmmod "${N5FAN_MODNAME}"; then
+    log "模块已卸载，风扇已交还 EC 自动控制"
+    return 0
+  fi
+  err "卸载 ${N5FAN_MODNAME} 失败"
+  return 1
+}
+
+cmd_load() {
+  local exp_write="false"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --experimental-write) exp_write="true" ;;
+    esac
+    shift
+  done
+
+  if [ "${exp_write}" = "false" ] && [ "${N5FAN_EXPERIMENTAL_WRITE:-}" = "true" ]; then
+    exp_write="true"
+  fi
+
+  if ! n5_is_supported_board; then
+    local b p
+    b="$(n5_read_dmi board_name)"; p="$(n5_read_dmi product_name)"
+    err "安全拦截：当前主板 (${p}/${b}) 非受支持的 F8NAA/F8NAB，拒绝加载 ${N5FAN_MODNAME}"
+    return 3
+  fi
+
+  local rebuilt="false"
+  if ! cache_is_fresh; then
+    log "未找到与当前驱动源码匹配的缓存模块 (${KVER})，开始编译..."
+    cmd_build || return $?
+    rebuilt="true"
+  fi
+
+  # 若已加载但源码已更新或 experimental_write 参数不一致，先安全卸载再重载
+  if is_loaded; then
+    local cur
+    cur="$(current_exp_write)"
+    if [ "${rebuilt}" = "false" ] && [ "${cur}" = "${exp_write}" ]; then
+      log "模块 ${N5FAN_MODNAME} 已加载（experimental_write=${cur}）"
+      return 0
+    fi
+    log "重载模块（rebuilt=${rebuilt}, experimental_write: ${cur} -> ${exp_write}）"
+    cmd_unload || return 1
+  fi
+
+  local ins_rc=1
+  if [ "${exp_write}" = "true" ]; then
+    log "正在加载 ${KO_CACHED} (experimental_write=1)..."
+    insmod "${KO_CACHED}" experimental_write=1 && ins_rc=0
+  else
+    log "正在以只读安全模式加载 ${KO_CACHED}..."
+    insmod "${KO_CACHED}" && ins_rc=0
+  fi
+
+  if [ "${ins_rc}" -eq 0 ]; then
+    local h
+    h="$(find_hwmon_dir || true)"
+    log "模块加载成功！hwmon 节点: ${h:-待初始化}"
+    return 0
+  fi
+  err "insmod 失败（请检查 dmesg：可能开启了 Secure Boot 或端口 0x62/0x66/0x68/0x6c 被占用）"
+  dmesg 2>/dev/null | grep -iE 'minisforum|5571|signature|lockdown' | tail -15 >&2 || true
+  return 1
+}
+
+cmd_ensure_loaded() {
+  if ! n5_is_supported_board; then
+    log "非 F8NAA/F8NAB 主板，跳过内核模块加载（将以只读监控模式运行）"
+    return 0
+  fi
+  local exp_w auto_b
+  exp_w="$(n5_config_bool experimental_write false)"
+  auto_b="$(n5_config_bool auto_build_kmod true)"
+
+  if ! cache_is_fresh; then
+    if [ "${auto_b}" = "true" ]; then
+      # 启动路径仅走离线快速编译，防止拉取 Docker 镜像导致飞牛启停超时
+      cmd_build --fast || return 1
+      # 若旧版模块仍在内核中，确保下面 cmd_load 重载为新版
+      if is_loaded; then
+        cmd_unload || true
+      fi
+    else
+      log "未缓存与当前源码匹配的 ${KVER} 模块且 auto_build_kmod=false，跳过加载"
+      return 1
+    fi
+  fi
+
+  if [ "${exp_w}" = "true" ]; then
+    cmd_load --experimental-write
+  else
+    cmd_load
+  fi
+}
+
+case "${1:-status}" in
+  status)          shift || true; cmd_status "$@" ;;
+  build)           shift || true; cmd_build "$@" ;;
+  load)            shift || true; cmd_load "$@" ;;
+  unload)          shift || true; cmd_unload "$@" ;;
+  rebuild)         shift || true; cmd_unload || true; rm -f "${KO_CACHED}" "${KO_HASH_FILE}"; cmd_build && cmd_load "$@" ;;
+  ensure-loaded)   shift || true; cmd_ensure_loaded ;;
+  install-headers) shift || true; cmd_install_headers ;;
+  *)
+    echo "用法: $0 {status [--json]|build|load [--experimental-write]|unload|rebuild [--experimental-write]|ensure-loaded|install-headers}" >&2
+    exit 1
+    ;;
+esac

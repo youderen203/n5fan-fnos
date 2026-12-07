@@ -1,0 +1,90 @@
+#!/bin/bash
+# ============================================================
+# n5fan-watchdog — 独立看门狗进程
+# 每 3 秒巡检 n5fand PID 与心跳时间戳；若守护进程异常退出或心跳超时 > 15 秒，
+# 立即执行 n5fan-restore 将全部风扇交还主板 EC 自动控温！
+# ============================================================
+set -u
+
+STATE_DIR="/var/apps/n5fan/var"
+PIDFILE=""
+RESTORE_BIN=""
+TIMEOUT_S=15
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --state)   STATE_DIR="$2"; shift 2 ;;
+    --pidfile) PIDFILE="$2"; shift 2 ;;
+    --restore) RESTORE_BIN="$2"; shift 2 ;;
+    --timeout) TIMEOUT_S="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+
+[ -n "${PIDFILE}" ] || PIDFILE="${STATE_DIR}/n5fand.pid"
+[ -n "${RESTORE_BIN}" ] || RESTORE_BIN="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)/n5fan-restore"
+HEARTBEAT="${STATE_DIR}/heartbeat"
+STOP_FLAG="${STATE_DIR}/watchdog.stop"
+
+rm -f "${STOP_FLAG}"
+RESTORED_FLAG=0
+
+log() { echo "[$(date '+%F %T')] [n5fan-watchdog] $*"; }
+
+trigger_restore() {
+  local reason="$1"
+  if [ "${RESTORED_FLAG}" -eq 0 ]; then
+    log "触发安全保护 (${reason}) -> 执行 ${RESTORE_BIN}"
+    bash "${RESTORE_BIN}" || true
+    RESTORED_FLAG=1
+  fi
+}
+
+trap 'log "收到停止信号，退出看门狗"; exit 0' TERM INT
+
+# 给 n5fand 启动留 5 秒宽限期
+sleep 5
+log "看门狗已启动 (pidfile=${PIDFILE}, timeout=${TIMEOUT_S}s)"
+
+while [ ! -f "${STOP_FLAG}" ]; do
+  sleep 3
+  [ -f "${STOP_FLAG}" ] && break
+
+  # 1) 检查守护进程是否存活
+  if [ ! -f "${PIDFILE}" ]; then
+    trigger_restore "PID 文件缺失"
+    continue
+  fi
+  dpid="$(tr -d '[:space:]' < "${PIDFILE}" 2>/dev/null || true)"
+  if [ -z "${dpid}" ] || ! kill -0 "${dpid}" 2>/dev/null; then
+    trigger_restore "n5fand (PID=${dpid:-?}) 意外退出"
+    continue
+  fi
+
+  # 2) 检查心跳时间戳是否超过 TIMEOUT_S（校验纯数字，避免并发瞬间误判）
+  if [ -r "${HEARTBEAT}" ]; then
+    hb="$(tr -d '[:space:]' < "${HEARTBEAT}" 2>/dev/null || true)"
+    case "${hb}" in
+      ''|*[!0-9]*)
+        sleep 1
+        hb="$(tr -d '[:space:]' < "${HEARTBEAT}" 2>/dev/null || true)"
+        case "${hb}" in
+          ''|*[!0-9]*) trigger_restore "心跳文件内容异常"; continue ;;
+        esac
+        ;;
+    esac
+    now="$(date +%s)"
+    age=$(( now - hb ))
+    if [ "${age}" -gt "${TIMEOUT_S}" ]; then
+      trigger_restore "心跳超时 ${age}s > ${TIMEOUT_S}s"
+    else
+      # 守护进程恢复正常心跳，重置触发标记
+      RESTORED_FLAG=0
+    fi
+  else
+    trigger_restore "心跳文件缺失"
+  fi
+done
+
+log "检测到正常停止标记，退出看门狗"
+exit 0

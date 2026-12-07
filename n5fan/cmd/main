@@ -1,0 +1,139 @@
+#!/bin/bash
+# ============================================================
+# cmd/main — 启停 N5 Pro 风扇控制守护进程与独立看门狗
+# ============================================================
+set -uo pipefail
+
+APPDEST="${TRIM_APPDEST:-/var/apps/n5fan/target}"
+PKGVAR="${TRIM_PKGVAR:-/var/apps/n5fan/var}"
+PKGETC="${TRIM_PKGETC:-/var/apps/n5fan/etc}"
+SOCKET="${APPDEST}/app.sock"
+LOG="${PKGVAR}/n5fand.log"
+PID="${PKGVAR}/n5fand.pid"
+WD_PID="${PKGVAR}/watchdog.pid"
+WD_LOG="${PKGVAR}/watchdog.log"
+WD_STOP="${PKGVAR}/watchdog.stop"
+
+PY="$(command -v python3 || true)"
+
+is_pid_running() {
+  local pfile="$1"
+  [ -f "${pfile}" ] || return 1
+  local pid
+  pid="$(tr -d '[:space:]' < "${pfile}" 2>/dev/null || true)"
+  [ -n "${pid}" ] || return 1
+  kill -0 "${pid}" 2>/dev/null
+}
+
+start_app() {
+  if is_pid_running "${PID}"; then
+    chmod 666 "${SOCKET}" 2>/dev/null || true
+    return 0
+  fi
+
+  if [ -z "${PY}" ]; then
+    echo "系统缺少 python3，无法启动 n5fand" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}" 2>/dev/null || true
+    return 1
+  fi
+
+  mkdir -p "${PKGVAR}"
+  chmod 700 "${PKGVAR}" 2>/dev/null || true
+  rm -f "${WD_STOP}" "${SOCKET}"
+
+  # 确保权限正确（防御跨平台打包丢权限）
+  chmod +x "${APPDEST}/server/n5fand.py" 2>/dev/null || true
+  chmod -R +x "${APPDEST}/scripts" 2>/dev/null || true
+
+  # 尝试快速加载内核模块（限时 45s，仅走缓存/本地快速编译，失败自动降级直通或只读，不阻塞启动）
+  if [ -x "${APPDEST}/scripts/n5fan-kmod" ]; then
+    TRIM_APPDEST="${APPDEST}" TRIM_PKGVAR="${PKGVAR}" \
+      timeout 45 bash "${APPDEST}/scripts/n5fan-kmod" ensure-loaded >> "${PKGVAR}/kmod-boot.log" 2>&1 || true
+  fi
+
+  setsid nohup "${PY}" "${APPDEST}/server/n5fand.py" \
+    --socket "${SOCKET}" \
+    --www "${APPDEST}/www" \
+    --scripts "${APPDEST}/scripts" \
+    --data "${APPDEST}/data" \
+    --state "${PKGVAR}" \
+    --etc "${PKGETC}" \
+    >> "${LOG}" 2>&1 < /dev/null &
+  echo "$!" > "${PID}"
+
+  # 等待 Unix Socket 创建完成，最长 4 秒
+  local i=0
+  while [ "${i}" -lt 20 ]; do
+    if is_pid_running "${PID}" && [ -S "${SOCKET}" ]; then
+      chmod 666 "${SOCKET}" 2>/dev/null || true
+      break
+    fi
+    sleep 0.2
+    i=$((i + 1))
+  done
+
+  if ! is_pid_running "${PID}" || [ ! -S "${SOCKET}" ]; then
+    echo "n5fand 启动失败，请检查 ${LOG}" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}" 2>/dev/null || true
+    return 1
+  fi
+
+  # 启动独立看门狗（若守护进程异常退出或心跳超时 15s，自动交还 EC 控制）
+  if ! is_pid_running "${WD_PID}"; then
+    setsid nohup bash "${APPDEST}/scripts/n5fan-watchdog" \
+      --state "${PKGVAR}" \
+      --pidfile "${PID}" \
+      --restore "${APPDEST}/scripts/n5fan-restore" \
+      --timeout 15 \
+      >> "${WD_LOG}" 2>&1 < /dev/null &
+    echo "$!" > "${WD_PID}"
+  fi
+
+  return 0
+}
+
+stop_app() {
+  # 1) 先正常停止看门狗，避免与主动停服竞争
+  mkdir -p "${PKGVAR}" 2>/dev/null || true
+  : > "${WD_STOP}" 2>/dev/null || true
+  if [ -f "${WD_PID}" ]; then
+    local wpid
+    wpid="$(tr -d '[:space:]' < "${WD_PID}" 2>/dev/null || true)"
+    if [ -n "${wpid}" ] && kill -0 "${wpid}" 2>/dev/null; then
+      kill -TERM "${wpid}" 2>/dev/null || true
+      sleep 0.5
+      kill -KILL "${wpid}" 2>/dev/null || true
+    fi
+    rm -f "${WD_PID}"
+  fi
+
+  # 2) 优雅停止 n5fand（触发其 SIGTERM 清理钩子恢复 EC 自动）
+  if [ -f "${PID}" ]; then
+    local pid
+    pid="$(tr -d '[:space:]' < "${PID}" 2>/dev/null || true)"
+    if [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null; then
+      kill -TERM "${pid}" 2>/dev/null || true
+      local i=0
+      while kill -0 "${pid}" 2>/dev/null && [ "${i}" -lt 8 ]; do
+        sleep 1
+        i=$((i + 1))
+      done
+      kill -KILL "${pid}" 2>/dev/null || true
+    fi
+    rm -f "${PID}"
+  fi
+
+  # 3) 双保险：无条件执行独立恢复脚本交还 EC 自动控制
+  if [ -f "${APPDEST}/scripts/n5fan-restore" ]; then
+    TRIM_APPDEST="${APPDEST}" TRIM_PKGVAR="${PKGVAR}" \
+      bash "${APPDEST}/scripts/n5fan-restore" >> "${LOG}" 2>&1 || true
+  fi
+
+  rm -f "${SOCKET}" "${WD_STOP}"
+  return 0
+}
+
+case "${1:-}" in
+  start)  start_app ;;
+  stop)   stop_app ;;
+  status) if is_pid_running "${PID}"; then exit 0; else exit 3; fi ;;
+  *) echo "usage: $0 {start|stop|status}" >&2; exit 1 ;;
+esac

@@ -1,0 +1,19 @@
+# OS & Python artifacts
+.DS_Store
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Built fnOS package (distributed via GitHub Releases rather than git history)
+*.fpk
+n5fan/n5fan.fpk
+
+# Local third-party upstream clone (contains prebuilt Unraid .ko binaries;
+# properly attributed derivative source lives in n5fan/app/kmod/)
+third_party/
+
+# Platform-specific fnpack binary (download from https://developer.fnnas.com/docs/cli/fnpack/)
+.tools/fnpack*
+
+# Local private planning notes (contains LAN IP / personal environment notes)
+docs/PLAN.md

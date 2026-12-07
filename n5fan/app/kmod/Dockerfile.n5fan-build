@@ -1,0 +1,19 @@
+FROM ubuntu:26.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential \
+      bc \
+      bison \
+      flex \
+      libelf-dev \
+      libssl-dev \
+      kmod \
+      xz-utils \
+    && for v in 12 13 14 15; do \
+         apt-get install -y --no-install-recommends "gcc-${v}" || true; \
+       done \
+    && rm -rf /var/lib/apt/lists/*
+# Multi-GCC toolchain container for compiling minisforum_n5_it5571.ko
+# against host fnOS kernel headers mounted read-only at runtime.
+LABEL org.opencontainers.image.title="n5fan-build" \
+      org.opencontainers.image.description="Minisforum N5/N5 Pro IT5571 hwmon kmod build toolchain"

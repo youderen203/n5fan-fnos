@@ -1,0 +1,14 @@
+appname               = n5fan
+version               = 0.1.5
+display_name          = N5 Pro 风扇控制
+desc                  = 铭凡 Minisforum N5 / N5 Pro（F8NAA / ITE IT5571 EC）飞牛 fnOS 专用风扇监控与温控调速应用。支持 CPU / SSD / HDD / PCIe 四区独立温控曲线、迟滞防抖、平滑步进、休眠硬盘免唤醒、安全自检扫频、24 小时历史趋势与独立看门狗失效保护；内置开源 minisforum_n5_it5571 内核驱动源码（GPL-2.0，自动适配编译）与零编译直通后端，停止或卸载时自动交还主板 EC 自动控温。
+platform              = x86
+source                = thirdparty
+maintainer            = youderen203
+distributor           = youderen203
+desktop_uidir         = ui
+desktop_applaunchname = n5fan.Application
+os_min_version        = 1.1.3100
+ctl_stop              = true
+checkport             = false
+changelog             = 0.1.5 彻底修复升级与编辑时曲线/校准数据丢失：1) 后端 PUT /api/config 与 PUT /api/zone/<id> 改为原子局部合并，绝不允许前端旧缓存中的 calibration:null 覆盖清除服务端扫频校准数据；2) config.json 双写镜像至 TRIM_PKGVAR 与 TRIM_PKGETC（并保留 .bak），upgrade_init/upgrade_callback 升级前后自动校验备份与恢复，install_callback 保留已有配置不再重置；3) 前端曲线页支持多区草稿保留（切分区不丢改动，一键保存全部已改分区）及 config_rev 自动同步。

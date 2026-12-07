@@ -1,0 +1,17 @@
+[
+  {
+    "stepTitle": "卸载选项",
+    "items": [
+      {
+        "type": "switch",
+        "field": "keep_config",
+        "label": "保留自定义温控曲线与校准配置（便于重装恢复）",
+        "initValue": "false"
+      },
+      {
+        "type": "tips",
+        "helpText": "卸载前会自动停止温控守护进程与看门狗，将全部风扇交还主板 EC/BIOS 自动控制，并卸载 minisforum_n5_it5571 内核驱动模块，不会改动系统其他组件。"
+      }
+    ]
+  }
+]

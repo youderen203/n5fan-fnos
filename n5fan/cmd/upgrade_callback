@@ -1,0 +1,77 @@
+#!/bin/bash
+# ============================================================
+# cmd/upgrade_callback — 升级后：修权限、完整性校验/恢复配置与校准数据、按需重编内核模块
+# ============================================================
+set -uo pipefail
+
+APPDEST="${TRIM_APPDEST:-/var/apps/n5fan/target}"
+PKGVAR="${TRIM_PKGVAR:-/var/apps/n5fan/var}"
+PKGETC="${TRIM_PKGETC:-/var/apps/n5fan/etc}"
+
+mkdir -p "${PKGVAR}" "${PKGETC}" 2>/dev/null || true
+chmod 700 "${PKGVAR}" "${PKGETC}" 2>/dev/null || true
+chmod +x "${APPDEST}/server/n5fand.py" 2>/dev/null || true
+chmod -R +x "${APPDEST}/scripts" 2>/dev/null || true
+
+# 升级后校验 config.json（含四区曲线与 calibration 校准数据）；若异常则自动从升级备份/TRIM_PKGETC 恢复
+python3 - "${APPDEST}" "${PKGVAR}" "${PKGETC}" <<'PY' || true
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+from server.config_store import ConfigStore, _valid_calibration
+
+appdest, pkgvar, pkgetc = sys.argv[1:4]
+cfg_var = os.path.join(pkgvar, "config.json")
+cfg_etc = os.path.join(pkgetc, "config.json")
+cfg_up = os.path.join(pkgetc, "config.json.upgrade-bak")
+cfg_bak = os.path.join(pkgvar, "config.json.bak")
+
+def load_valid(path):
+    if not path or not os.path.isfile(path):
+        return None
+    try:
+        d = json.load(open(path, "r", encoding="utf-8"))
+        return d if isinstance(d, dict) and isinstance(d.get("zones"), dict) else None
+    except Exception:
+        return None
+
+def cal_count(d):
+    if not d:
+        return 0
+    return sum(1 for z in d.get("zones", {}).values() if isinstance(z, dict) and _valid_calibration(z.get("calibration")))
+
+cur = load_valid(cfg_var)
+best_bak = None
+for p in (cfg_up, cfg_etc, cfg_bak):
+    cand = load_valid(p)
+    if cand is not None:
+        if best_bak is None or cal_count(cand) > cal_count(best_bak):
+            best_bak = cand
+
+store = ConfigStore(state_dir=pkgvar, data_dir=f"{appdest}/data", etc_dir=pkgetc)
+if cur is None and best_bak is not None:
+    store.save(best_bak, preserve_calibration=True)
+elif cur is not None and best_bak is not None:
+    # 若备份中存在比当前更完整的 calibration，自动补回而不覆盖当前曲线
+    merged_zones = {}
+    for fid, zb in best_bak.get("zones", {}).items():
+        if not isinstance(zb, dict):
+            continue
+        bcal = _valid_calibration(zb.get("calibration"))
+        ccal = _valid_calibration(cur.get("zones", {}).get(fid, {}).get("calibration"))
+        if bcal is not None and ccal is None:
+            merged_zones[fid] = {"calibration": bcal}
+    if merged_zones:
+        store.patch({"zones": merged_zones}, preserve_calibration=True)
+    elif not os.path.isfile(cfg_etc):
+        store.save(cur, preserve_calibration=True)
+PY
+
+rm -f "${PKGETC}/config.json.upgrade-bak" 2>/dev/null || true
+
+# 若驱动源码变更或缺少当前内核缓存，离线快速重编
+if [ -x "${APPDEST}/scripts/n5fan-kmod" ]; then
+  TRIM_APPDEST="${APPDEST}" TRIM_PKGVAR="${PKGVAR}" \
+    timeout 45 bash "${APPDEST}/scripts/n5fan-kmod" ensure-loaded > "${PKGVAR}/kmod-build.log" 2>&1 || true
+fi
+
+exit 0

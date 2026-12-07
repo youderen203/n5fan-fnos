@@ -1,0 +1,62 @@
+#!/bin/bash
+# ============================================================
+# cmd/install_callback — 安装后：修权限、落盘初始配置、尝试编译内核驱动
+# ============================================================
+set -uo pipefail
+
+APPDEST="${TRIM_APPDEST:-/var/apps/n5fan/target}"
+PKGVAR="${TRIM_PKGVAR:-/var/apps/n5fan/var}"
+PKGETC="${TRIM_PKGETC:-/var/apps/n5fan/etc}"
+
+norm_bool() {
+  local v
+  v="$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+  case "${v}" in true|1|yes|on|是) echo "true" ;; *) echo "false" ;; esac
+}
+
+mkdir -p "${PKGVAR}" "${PKGETC}" 2>/dev/null || true
+chmod 700 "${PKGVAR}" "${PKGETC}" 2>/dev/null || true
+
+# 显式修复全部脚本与服务端执行权限（跨平台打包可能丢失 +x）
+chmod +x "${APPDEST}/server/n5fand.py" 2>/dev/null || true
+chmod -R +x "${APPDEST}/scripts" 2>/dev/null || true
+
+DEF_MODE="${default_mode:-ec_auto}"
+AUTO_BUILD="$(norm_bool "${auto_build_kmod:-true}")"
+ALLOW_DEVPORT="$(norm_bool "${allow_devport_fallback:-true}")"
+EXP_WRITE="$(norm_bool "${experimental_write:-false}")"
+
+# 初始化 config.json：若已存在旧配置（如保留配置重装或覆盖安装），完整保留原有曲线、校准与模式，不再用向导默认值覆盖！
+python3 - "${APPDEST}" "${PKGVAR}" "${PKGETC}" "${DEF_MODE}" "${AUTO_BUILD}" "${ALLOW_DEVPORT}" "${EXP_WRITE}" <<'PY'
+import os, sys
+sys.path.insert(0, sys.argv[1])
+from server.config_store import ConfigStore
+
+appdest, pkgvar, pkgetc, def_mode, auto_build, allow_devport, exp_write = sys.argv[1:8]
+has_existing = any(
+    os.path.isfile(p) and os.path.getsize(p) > 2
+    for p in (
+        os.path.join(pkgvar, "config.json"),
+        os.path.join(pkgetc, "config.json"),
+        os.path.join(pkgvar, "config.json.bak"),
+    )
+)
+store = ConfigStore(state_dir=pkgvar, data_dir=f"{appdest}/data", etc_dir=pkgetc)
+cfg = store.get()
+if not has_existing:
+    if def_mode in ("ec_auto", "quiet", "balanced", "performance", "custom", "fixed"):
+        cfg["mode"] = def_mode
+    cfg["auto_build_kmod"] = (auto_build == "true")
+    cfg["allow_devport_fallback"] = (allow_devport == "true")
+    cfg["experimental_write"] = (exp_write == "true")
+store.save(cfg, preserve_calibration=True)
+PY
+
+# 若勾选自动编译内核模块，则仅执行离线快速编译（限时 45s，绝不联网拉取镜像阻断安装）
+if [ "${AUTO_BUILD}" = "true" ] && [ -x "${APPDEST}/scripts/n5fan-kmod" ]; then
+  TRIM_APPDEST="${APPDEST}" TRIM_PKGVAR="${PKGVAR}" \
+    timeout 45 bash "${APPDEST}/scripts/n5fan-kmod" build --fast > "${PKGVAR}/kmod-build.log" 2>&1 || true
+fi
+
+echo "N5 Pro 风扇控制已安装完成。请从飞牛桌面打开「N5 Pro 风扇控制」。"
+exit 0

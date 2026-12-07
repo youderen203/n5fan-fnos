@@ -1,0 +1,40 @@
+[
+  {
+    "stepTitle": "风扇控制安全设置",
+    "items": [
+      {
+        "type": "select",
+        "field": "default_mode",
+        "label": "初始运行模式",
+        "initValue": "ec_auto",
+        "options": [
+          { "label": "EC 自动（推荐首次安装使用，仅监控不接管）", "value": "ec_auto" },
+          { "label": "均衡温控模式（开启调速后生效）", "value": "balanced" },
+          { "label": "静音温控模式（开启调速后生效）", "value": "quiet" }
+        ]
+      },
+      {
+        "type": "switch",
+        "field": "auto_build_kmod",
+        "label": "安装与启动时自动编译加载 minisforum_n5_it5571 内核驱动",
+        "initValue": "true"
+      },
+      {
+        "type": "switch",
+        "field": "allow_devport_fallback",
+        "label": "缺少内核头文件时，允许使用 IT5571 /dev/port 零编译直通后端",
+        "initValue": "true"
+      },
+      {
+        "type": "switch",
+        "field": "experimental_write",
+        "label": "立即为 N5 Pro / N5 Air 开启实验性 PWM 调速写入（建议先只读观察再在页面开启）",
+        "initValue": "false"
+      },
+      {
+        "type": "tips",
+        "helpText": "安全说明：本应用仅适配铭凡 N5 / N5 Pro (F8NAA) 与 N5 Air (F8NAB)。首次运行建议保持只读监控，确认 CPU/SSD/HDD 转速与温度正常后再开启调速写入。停止应用、异常崩溃或卸载时，独立看门狗与清理钩子会自动交还主板 EC 自动控温。加载内核模块需在 BIOS 中关闭 Secure Boot。"
+      }
+    ]
+  }
+]

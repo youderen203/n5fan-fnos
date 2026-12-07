@@ -1,0 +1,1674 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>N5 Pro 风扇控制 · fnOS</title>
+<style>
+  :root, [data-theme="light"]{
+    --bg:#f3f5f8;
+    --sidebar:#f8f9fb;
+    --card:#ffffff;
+    --card-sub:#f7f8fa;
+    --line:#e6eaf0;
+    --line-soft:#eef1f6;
+    --text:#1d2129;
+    --text2:#4e5969;
+    --muted:#86909c;
+    --brand:#2073f9;
+    --brand-hover:#1664e5;
+    --brand-bg:#edf4ff;
+    --brand-border:#c4dcff;
+    --ok:#00b42a;
+    --ok-bg:#e8ffea;
+    --ok-border:#aff0b5;
+    --warn:#ff7d00;
+    --warn-bg:#fff3e5;
+    --warn-border:#ffd8a8;
+    --bad:#f53f3f;
+    --bad-bg:#ffece8;
+    --bad-border:#fdcdc5;
+    --seg-bg:#eceff4;
+    --seg-active:#ffffff;
+    --svg-bg:#fafbfd;
+    --svg-grid:#eaeef4;
+    --svg-axis:#86909c;
+    --log-bg:#141820;
+    --log-text:#d7e0ec;
+    --shadow:0 1px 2px rgba(15,23,42,.04), 0 1px 1px rgba(15,23,42,.02);
+    --shadow-lg:0 16px 40px rgba(15,23,42,.16);
+    --radius:12px;
+  }
+  [data-theme="dark"]{
+    --bg:#121418;
+    --sidebar:#181b21;
+    --card:#1e222a;
+    --card-sub:#242933;
+    --line:#2d3340;
+    --line-soft:#262c37;
+    --text:#eceff4;
+    --text2:#b4becd;
+    --muted:#7d8797;
+    --brand:#3b82f6;
+    --brand-hover:#60a5fa;
+    --brand-bg:rgba(59,130,246,.16);
+    --brand-border:rgba(59,130,246,.36);
+    --ok:#22c55e;
+    --ok-bg:rgba(34,197,94,.14);
+    --ok-border:rgba(34,197,94,.34);
+    --warn:#f59e0b;
+    --warn-bg:rgba(245,158,11,.14);
+    --warn-border:rgba(245,158,11,.36);
+    --bad:#ef4444;
+    --bad-bg:rgba(239,68,68,.15);
+    --bad-border:rgba(239,68,68,.38);
+    --seg-bg:#14171d;
+    --seg-active:#292f3b;
+    --svg-bg:#161920;
+    --svg-grid:#262c36;
+    --svg-axis:#7d8797;
+    --log-bg:#101318;
+    --log-text:#cbd5e1;
+    --shadow:0 1px 3px rgba(0,0,0,.22);
+    --shadow-lg:0 20px 50px rgba(0,0,0,.55);
+  }
+
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  html,body{height:100%;margin:0;padding:0;background:var(--bg);color:var(--text);
+    font:13.5px/1.5 -apple-system,"BlinkMacSystemFont","PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased}
+
+  /* fnOS 2-Column App Shell */
+  .app-shell{display:flex;height:100vh;overflow:hidden}
+  .sidebar{width:206px;flex:0 0 206px;background:var(--sidebar);border-right:1px solid var(--line);
+    display:flex;flex-direction:column;padding:14px 12px 14px;user-select:none}
+
+  .nav-list{display:flex;flex-direction:column;gap:4px;flex:1;overflow:auto}
+  .nav-item{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;border:none;background:transparent;
+    color:var(--text2);font:500 13.5px/1.3 inherit;cursor:pointer;text-align:left;width:100%;transition:.15s}
+  .nav-item svg{width:17px;height:17px;flex:0 0 17px;stroke:currentColor;fill:none;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round;opacity:.82}
+  .nav-item:hover{background:var(--line-soft);color:var(--text)}
+  .nav-item.active{background:var(--brand-bg);color:var(--brand);font-weight:650}
+  .nav-item.active svg{opacity:1}
+
+  .side-foot{border-top:1px solid var(--line-soft);padding-top:12px;display:flex;flex-direction:column;gap:8px}
+  .side-status{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:9px;background:var(--card);border:1px solid var(--line);font-size:12px;font-weight:600}
+  .sdot{width:8px;height:8px;border-radius:50%;flex:0 0 8px;background:var(--muted)}
+  .side-status.ok{color:var(--ok);border-color:var(--ok-border);background:var(--ok-bg)} .side-status.ok .sdot{background:var(--ok)}
+  .side-status.acc{color:var(--brand);border-color:var(--brand-border);background:var(--brand-bg)} .side-status.acc .sdot{background:var(--brand)}
+  .side-status.warn{color:var(--warn);border-color:var(--warn-border);background:var(--warn-bg)} .side-status.warn .sdot{background:var(--warn)}
+  .side-status.bad{color:var(--bad);border-color:var(--bad-border);background:var(--bad-bg)} .side-status.bad .sdot{background:var(--bad);animation:blink 1s infinite}
+  @keyframes blink{50%{opacity:.25}}
+
+  .theme-row{display:flex;gap:4px;background:var(--seg-bg);padding:3px;border-radius:8px}
+  .theme-btn{flex:1;border:none;background:transparent;color:var(--muted);padding:5px 0;border-radius:6px;font:600 11.5px/1.2 inherit;cursor:pointer;transition:.15s}
+  .theme-btn.active{background:var(--seg-active);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+
+  /* Right Main Workspace */
+  .main{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+  .topbar{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+    padding:14px 24px 12px;background:var(--bg);border-bottom:1px solid var(--line-soft)}
+  .page-title{font-size:17px;font-weight:700;margin:0;color:var(--text)}
+  .page-sub{font-size:12px;color:var(--muted);margin-top:2px}
+  .top-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+  .content{flex:1;overflow-y:auto;padding:16px 24px 36px}
+  .content-inner{max-width:1020px;margin:0 auto}
+
+  /* Responsive narrow iframe -> top nav */
+  @media(max-width:760px){
+    .app-shell{flex-direction:column}
+    .sidebar{width:100%;flex:0 0 auto;border-right:none;border-bottom:1px solid var(--line);padding:10px 12px;gap:8px}
+    .nav-list{flex-direction:row;overflow-x:auto;gap:4px}
+    .nav-item{width:auto;white-space:nowrap;padding:7px 11px;font-size:12.5px}
+    .side-foot{flex-direction:row;align-items:center;justify-content:space-between;padding-top:8px}
+    .topbar{padding:10px 14px}
+    .content{padding:12px 14px 28px}
+  }
+
+  /* Buttons (fnOS clean rounded controls) */
+  .btn{cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--text);
+    padding:7px 14px;border-radius:8px;font:500 13px/1.3 inherit;transition:.15s;
+    display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+  .btn:hover:not(:disabled){border-color:var(--brand);color:var(--brand)}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .btn.primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
+  .btn.primary:hover:not(:disabled){background:var(--brand-hover);border-color:var(--brand-hover);color:#fff}
+  .btn.soft{background:var(--brand-bg);border-color:var(--brand-border);color:var(--brand);font-weight:600}
+  .btn.soft:hover:not(:disabled){filter:brightness(.97)}
+  .btn.danger{background:var(--bad-bg);border-color:var(--bad-border);color:var(--bad);font-weight:600}
+  .btn.danger:hover:not(:disabled){background:var(--bad);border-color:var(--bad);color:#fff}
+  .btn.ghost{background:transparent;border-color:transparent;color:var(--brand);padding:4px 8px}
+  .btn.ghost:hover:not(:disabled){background:var(--brand-bg)}
+  .btn.sm{padding:5px 11px;font-size:12px;border-radius:7px}
+  .btn.full{width:100%}
+
+  /* Banners */
+  .banner{border-radius:10px;padding:11px 14px;margin-bottom:14px;font-size:12.8px;
+    display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border:1px solid transparent}
+  .banner.warn{background:var(--warn-bg);border-color:var(--warn-border);color:var(--text)}
+  .banner.bad{background:var(--bad-bg);border-color:var(--bad-border);color:var(--bad)}
+  .banner.info{background:var(--brand-bg);border-color:var(--brand-border);color:var(--text)}
+  .banner-l{display:flex;align-items:flex-start;gap:9px;min-width:220px;flex:1}
+  .banner-icon{width:18px;height:18px;flex:0 0 18px;margin-top:1px}
+
+  /* fnOS Cards */
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:16px 18px;margin-bottom:14px;box-shadow:var(--shadow)}
+  .card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:13px}
+  .card h2{font-size:14px;margin:0;color:var(--text);font-weight:650}
+  .muted{color:var(--muted);font-size:12px}
+
+  /* fnOS Segmented Control */
+  .segmented{display:inline-flex;flex-wrap:wrap;gap:3px;background:var(--seg-bg);padding:3px;border-radius:10px}
+  .seg-btn{border:none;background:transparent;color:var(--text2);padding:7px 14px;border-radius:7px;
+    font:500 13px/1.2 inherit;cursor:pointer;transition:.15s}
+  .seg-btn:hover:not(:disabled){color:var(--text)}
+  .seg-btn.active{background:var(--seg-active);color:var(--brand);font-weight:650;box-shadow:0 1px 3px rgba(15,23,42,.08)}
+  .seg-btn:disabled{opacity:.42;cursor:not-allowed}
+  .seg-sm .seg-btn{padding:5px 11px;font-size:12px}
+
+  /* Fan Zone Cards (fnOS Resource Monitor style) */
+  .fan-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  @media(max-width:680px){.fan-grid{grid-template-columns:1fr}}
+  .fan-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:15px 16px;
+    display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow);transition:border-color .15s}
+  .fan-card:hover{border-color:var(--brand-border)}
+  .fan-card.failsafe{border-color:var(--bad);box-shadow:0 0 0 2px var(--bad-bg)}
+
+  .fan-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .fan-ident{display:flex;align-items:center;gap:10px;min-width:0}
+  .fan-ic{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex:0 0 34px}
+  .fan-ic svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+  .fan-ic.cpu{background:rgba(32,115,249,.12);color:#2073f9}
+  .fan-ic.ssd{background:rgba(124,58,237,.12);color:#7c3aed}
+  .fan-ic.hdd{background:rgba(0,180,42,.12);color:#00b42a}
+  .fan-ic.pcie{background:rgba(255,125,0,.12);color:#ff7d00}
+  .fan-name{font-weight:650;font-size:14px;color:var(--text)}
+  .fan-hw{font-size:11.5px;color:var(--muted)}
+
+  .badge{padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid var(--line);color:var(--text2);background:var(--card-sub);white-space:nowrap}
+  .badge.ok{color:var(--ok);border-color:var(--ok-border);background:var(--ok-bg)}
+  .badge.acc{color:var(--brand);border-color:var(--brand-border);background:var(--brand-bg)}
+  .badge.warn{color:var(--warn);border-color:var(--warn-border);background:var(--warn-bg)}
+  .badge.bad{color:var(--bad);border-color:var(--bad-border);background:var(--bad-bg)}
+
+  .fan-metrics{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:2px}
+  .rpm-val{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em;color:var(--text)}
+  .rpm-unit{font-size:12px;color:var(--muted);margin-left:3px;font-weight:500}
+  .pwm-val{font-size:13.5px;font-weight:650;color:var(--brand);font-variant-numeric:tabular-nums}
+
+  .bar{height:6px;background:var(--seg-bg);border-radius:999px;overflow:hidden}
+  .bar-fill{height:100%;border-radius:999px;transition:width .35s ease;background:var(--brand)}
+  .bar-fill.warm{background:var(--warn)}
+  .bar-fill.hot{background:var(--bad)}
+
+  .fan-meta{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);gap:8px}
+  .fan-meta strong{color:var(--text);font-weight:600}
+  .fan-quick{display:flex;align-items:center;gap:8px;padding-top:9px;border-top:1px solid var(--line-soft)}
+  .fan-quick input[type=range]{flex:1;accent-color:var(--brand);cursor:pointer;height:4px}
+
+  /* Sensor Grid */
+  .sensor-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+  .s-chip{background:var(--card-sub);border:1px solid var(--line-soft);border-radius:10px;padding:10px 12px;
+    display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .s-name{font-size:12.5px;font-weight:500;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .s-det{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:1px}
+  .s-temp{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .s-temp.cool{color:var(--ok)} .s-temp.warm{color:var(--warn)} .s-temp.hot{color:var(--bad)}
+  .s-temp.sleep{color:var(--muted);font-size:11.5px;font-weight:600;background:var(--seg-bg);padding:2px 8px;border-radius:999px}
+
+  /* Curve Editor */
+  .curve-layout{display:grid;grid-template-columns:minmax(340px,1.55fr) minmax(250px,1fr);gap:18px;align-items:start}
+  @media(max-width:860px){.curve-layout{grid-template-columns:1fr}}
+  .svg-box{background:var(--svg-bg);border:1px solid var(--line);border-radius:10px;padding:10px;position:relative;user-select:none}
+  .svg-box svg{width:100%;height:auto;display:block;touch-action:none}
+  .pt-table{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  .pt-pill{background:var(--card-sub);border:1px solid var(--line);border-radius:7px;padding:4px 9px;font-size:12px;
+    font-variant-numeric:tabular-nums;display:inline-flex;align-items:center;gap:5px;color:var(--text2)}
+  .pt-pill b{color:var(--brand)}
+  .pt-pill button{padding:0 3px;border:none;background:transparent;color:var(--muted);font-size:14px;cursor:pointer;line-height:1}
+  .pt-pill button:hover{color:var(--bad)}
+
+  .form-group{margin-bottom:12px}
+  .form-group label{display:block;font-size:12px;color:var(--text2);margin-bottom:5px;font-weight:600}
+  .form-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  select,input[type=number]{width:100%;background:var(--card);border:1px solid var(--line);color:var(--text);
+    padding:7px 10px;border-radius:8px;font:13px inherit;transition:border-color .15s}
+  select:focus,input[type=number]:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-bg)}
+  .src-list{max-height:178px;overflow:auto;background:var(--card-sub);border:1px solid var(--line);border-radius:9px;padding:6px;display:flex;flex-direction:column;gap:3px}
+  .src-item{display:flex;align-items:center;gap:8px;font-size:12.3px;cursor:pointer;padding:5px 7px;border-radius:6px;color:var(--text)}
+  .src-item:hover{background:var(--card)}
+  .src-item input{accent-color:var(--brand)}
+  .src-item .st{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums;font-size:11.5px}
+
+  /* fnOS Settings List + Toggle Switch */
+  .setting-list{border:1px solid var(--line-soft);border-radius:10px;overflow:hidden;margin-bottom:14px}
+  .setting-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px;
+    background:var(--card);border-bottom:1px solid var(--line-soft)}
+  .setting-row:last-child{border-bottom:none}
+  .setting-title{font-size:13.5px;font-weight:600;color:var(--text)}
+  .setting-desc{font-size:12px;color:var(--muted);margin-top:2px}
+
+  .fn-switch{position:relative;width:42px;height:24px;flex:0 0 42px;border-radius:999px;border:none;
+    background:#c9cdd4;cursor:pointer;transition:background .2s;padding:0}
+  [data-theme="dark"] .fn-switch{background:#3c4352}
+  .fn-switch::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;
+    background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.22);transition:transform .2s}
+  .fn-switch.on{background:var(--brand)}
+  .fn-switch.on::after{transform:translateX(18px)}
+
+  /* KV Info Grid */
+  .kv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-bottom:14px}
+  .kv{background:var(--card-sub);border:1px solid var(--line-soft);border-radius:9px;padding:10px 12px}
+  .kv .k{font-size:11.5px;color:var(--muted);margin-bottom:3px}
+  .kv .v{font-size:13px;font-weight:600;color:var(--text);word-break:break-all}
+
+  pre.log{background:var(--log-bg);border:1px solid var(--line);border-radius:10px;padding:12px 14px;max-height:290px;
+    overflow:auto;font:12px/1.55 "JetBrains Mono","SF Mono",Menlo,Consolas,monospace;color:var(--log-text);white-space:pre-wrap;margin:0}
+
+  .check-list{list-style:none;margin:0;padding:0;display:grid;gap:9px}
+  .check-list li{display:flex;align-items:flex-start;gap:9px;font-size:13px;color:var(--text2);line-height:1.55}
+  .check-list .ck{width:18px;height:18px;border-radius:50%;background:var(--ok-bg);color:var(--ok);
+    display:inline-flex;align-items:center;justify-content:center;flex:0 0 18px;margin-top:2px;font-size:11px;font-weight:700}
+
+  /* Progress & Chart Legend */
+  .progress{height:7px;background:var(--seg-bg);border-radius:999px;overflow:hidden;margin:8px 0}
+  .progress-in{height:100%;background:linear-gradient(90deg,var(--brand),#38bdf8);transition:width .3s;border-radius:999px}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--text2);margin-bottom:8px}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .legend i{width:10px;height:3px;border-radius:2px;display:inline-block}
+  .tooltip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--line);
+    border-radius:9px;padding:8px 11px;font-size:12px;line-height:1.55;color:var(--text);z-index:10;
+    white-space:nowrap;box-shadow:var(--shadow-lg)}
+
+  /* Modal & Toast */
+  .modal-mask{position:fixed;inset:0;background:rgba(15,23,42,.48);backdrop-filter:blur(2px);
+    display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+  .modal-mask[hidden]{display:none}
+  .modal{background:var(--card);border:1px solid var(--line);border-radius:14px;max-width:460px;width:100%;
+    padding:20px 22px;box-shadow:var(--shadow-lg)}
+  .modal h3{margin:0 0 8px;font-size:16px;color:var(--text)}
+  .modal ul{margin:10px 0 16px;padding-left:18px;color:var(--text2);font-size:13px;line-height:1.7}
+  .modal-actions{display:flex;justify-content:flex-end;gap:10px}
+
+  .toast{position:fixed;top:18px;left:50%;transform:translate(-50%,-10px);z-index:60;
+    background:var(--card);border:1px solid var(--line);color:var(--text);
+    padding:9px 16px;border-radius:10px;font-size:13px;font-weight:500;box-shadow:var(--shadow-lg);
+    opacity:0;pointer-events:none;transition:.2s;display:inline-flex;align-items:center;gap:8px}
+  .toast::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ok)}
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  .toast.err{border-color:var(--bad-border);color:var(--bad)}
+  .toast.err::before{background:var(--bad)}
+
+  code{background:var(--card-sub);border:1px solid var(--line-soft);border-radius:5px;padding:1px 6px;
+    font:12px "JetBrains Mono","SF Mono",Consolas,monospace;color:var(--text)}
+  .panel[hidden]{display:none}
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <!-- fnOS Left Sidebar -->
+  <aside class="sidebar">
+    <nav class="nav-list" id="tabNav">
+      <button class="nav-item active" data-tab="overview">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <span>总览监控</span>
+      </button>
+      <button class="nav-item" data-tab="curves">
+        <svg viewBox="0 0 24 24"><path d="M3 19c4 0 5-10 9-10s5-4 9-4"/><circle cx="7" cy="15" r="2"/><circle cx="15" cy="8" r="2"/><path d="M3 3v18h18"/></svg>
+        <span>温控曲线</span>
+      </button>
+      <button class="nav-item" data-tab="selftest">
+        <svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 20 9 4 6 12 2 12"/></svg>
+        <span>风扇自检</span>
+      </button>
+      <button class="nav-item" data-tab="history">
+        <svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 6-7"/></svg>
+        <span>历史趋势</span>
+      </button>
+      <button class="nav-item" data-tab="driver">
+        <svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/></svg>
+        <span>驱动与诊断</span>
+      </button>
+      <button class="nav-item" data-tab="safety">
+        <svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5.5 3.4 10.2 8 11 4.6-.8 8-5.5 8-11V5l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+        <span>安全保护</span>
+      </button>
+    </nav>
+
+    <div class="side-foot">
+      <div id="statusPill" class="side-status"><span class="sdot"></span><span>读取中</span></div>
+      <button id="btnRestoreTop" class="btn danger sm full" title="立即将全部风扇交还主板 EC/BIOS 自动控温">恢复 EC 自动</button>
+      <div class="theme-row" id="themeSwitch">
+        <button class="theme-btn active" data-th="light">浅色</button>
+        <button class="theme-btn" data-th="dark">深色</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Right Content Area -->
+  <div class="main">
+    <div class="topbar">
+      <div>
+        <h1 class="page-title" id="pageTitle">总览监控</h1>
+        <div class="page-sub" id="hdrSub">正在连接 n5fand 守护进程…</div>
+      </div>
+      <div class="top-actions">
+        <span class="muted" id="lastUpdate">—</span>
+      </div>
+    </div>
+
+    <div class="content">
+      <div class="content-inner">
+        <div id="alertContainer"></div>
+
+        <div id="expBanner" class="banner warn" hidden>
+          <div class="banner-l">
+            <svg class="banner-icon" viewBox="0 0 24 24" fill="none" stroke="var(--warn)" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <div><strong>N5 Pro 当前处于安全只读监控模式</strong> — 温度与转速已实时读取，PWM 写入默认锁定。请先核对下方读数无误后再开启调速。</div>
+          </div>
+          <button id="btnOpenExpModal" class="btn primary sm">开启调速写入</button>
+        </div>
+
+        <div id="roBanner" class="banner info" hidden>
+          <div class="banner-l">
+            <svg class="banner-icon" viewBox="0 0 24 24" fill="none" stroke="var(--brand)" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+            <div id="roBannerText">当前未检测到已加载的 IT5571 驱动或直通端口，界面以系统温度只读模式运行。</div>
+          </div>
+          <button id="btnGoDriver" class="btn primary sm">前往驱动与诊断</button>
+        </div>
+
+        <!-- TAB 1: OVERVIEW -->
+        <section id="tab-overview" class="panel">
+          <div class="card">
+            <div class="card-head">
+              <h2>运行策略</h2>
+              <span class="muted" id="modeDesc">EC 自动：由主板 BIOS / EC 原生 Smart Fan 策略控制</span>
+            </div>
+            <div class="segmented" id="modeBar">
+              <button class="seg-btn" data-mode="ec_auto">EC 自动</button>
+              <button class="seg-btn" data-mode="quiet">静音</button>
+              <button class="seg-btn" data-mode="balanced">均衡</button>
+              <button class="seg-btn" data-mode="performance">性能</button>
+              <button class="seg-btn" data-mode="custom">自定义曲线</button>
+              <button class="seg-btn" data-mode="fixed">手动固定</button>
+            </div>
+          </div>
+
+          <div class="fan-grid" id="fanGrid" style="margin-bottom:14px"></div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>硬件温度传感器</h2>
+              <span class="muted">机械硬盘采用 smartctl -n standby 监测，绝不唤醒休眠盘</span>
+            </div>
+            <div class="sensor-grid" id="sensorGrid"></div>
+          </div>
+        </section>
+
+        <!-- TAB 2: CURVE EDITOR -->
+        <section id="tab-curves" class="panel" hidden>
+          <div class="card">
+            <div class="card-head">
+              <div class="segmented seg-sm" id="curveZoneTabs">
+                <button class="seg-btn" data-cz="cpu">CPU 风扇</button>
+                <button class="seg-btn" data-cz="ssd">SSD 风扇</button>
+                <button class="seg-btn" data-cz="hdd">HDD 硬盘仓</button>
+                <button class="seg-btn" data-cz="pcie">PCIe 风扇</button>
+              </div>
+              <div style="display:flex;gap:7px;flex-wrap:wrap">
+                <button class="btn sm" id="btnApplyQuiet">载入静音</button>
+                <button class="btn sm" id="btnApplyBal">载入均衡</button>
+                <button class="btn sm" id="btnApplyPerf">载入性能</button>
+                <button class="btn primary sm" id="btnSaveCurve">保存并应用</button>
+              </div>
+            </div>
+
+            <div class="curve-layout">
+              <div>
+                <div class="svg-box">
+                  <svg id="curveSvg" viewBox="0 0 680 320" xmlns="http://www.w3.org/2000/svg"></svg>
+                </div>
+                <div class="muted" style="margin-top:8px">
+                  拖拽圆点调整温度与占空比；点击画布空白处新增节点；双击节点删除。红色区域为安全下限保护区。
+                </div>
+                <div class="pt-table" id="ptTable"></div>
+              </div>
+
+              <div>
+                <div class="form-group">
+                  <label>本区独立模式覆盖</label>
+                  <select id="zModeOverride">
+                    <option value="follow">跟随全局模式</option>
+                    <option value="ec_auto">独立保持 EC 自动</option>
+                    <option value="custom">独立使用本区自定义曲线</option>
+                    <option value="fixed">独立使用固定转速</option>
+                  </select>
+                </div>
+
+                <div class="form-group">
+                  <label>绑定温度源（可多选，实时取最高温）</label>
+                  <div class="src-list" id="zSources"></div>
+                </div>
+
+                <div class="form-row">
+                  <div class="form-group">
+                    <label>迟滞防抖 (°C)</label>
+                    <input type="number" id="zHyst" min="0" max="10" step="0.5" value="3">
+                  </div>
+                  <div class="form-group">
+                    <label>最低启转 PWM (%)</label>
+                    <input type="number" id="zMinStart" min="0" max="60" step="1" value="25">
+                  </div>
+                </div>
+
+                <div class="form-row">
+                  <div class="form-group">
+                    <label>升温步进上限 (%/周期)</label>
+                    <input type="number" id="zRampUp" min="2" max="100" step="1" value="15">
+                  </div>
+                  <div class="form-group">
+                    <label>降温步进上限 (%/周期)</label>
+                    <input type="number" id="zRampDn" min="1" max="50" step="1" value="5">
+                  </div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:0">
+                  <label>固定模式目标占空比：<strong id="zFixedLbl" style="color:var(--brand)">50%</strong></label>
+                  <input type="range" id="zFixed" min="0" max="100" step="1" value="50" style="width:100%;accent-color:var(--brand)">
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: SELF-TEST -->
+        <section id="tab-selftest" class="panel" hidden>
+          <div class="card">
+            <div class="card-head">
+              <h2>PWM → RPM 安全扫频校准</h2>
+              <button id="btnStopTest" class="btn danger sm" hidden>立即中止自检</button>
+            </div>
+            <div class="muted" style="margin-bottom:13px">
+              从 <b>100% 全速逐级向下测试</b>（100% → 80% → 65% → 50% → 40% → 30% → 25% → 20%），自动测定最大转速与安全最低启转占空比（+5% 裕量）。CPU/SSD 首档 5 秒、其余 4 秒；HDD 双 92mm 风扇因 EC 测速刷新窗口较慢，首档等待 11 秒、其余每档 7 秒（约 60 秒完成）。测试中若 CPU ≥ 75°C 或 HDD ≥ 50°C 将自动中止。
+            </div>
+            <div id="testRunningBox" style="margin-bottom:13px" hidden>
+              <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:600">
+                <span id="testMsg" style="color:var(--brand)">测试进行中…</span>
+                <span id="testPct">0%</span>
+              </div>
+              <div class="progress"><div id="testProgBar" class="progress-in" style="width:0%"></div></div>
+            </div>
+            <div class="fan-grid" id="testGrid"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>风扇特性曲线</h2>
+              <span class="muted" id="testChartTitle">选择通道查看校准结果</span>
+            </div>
+            <div class="svg-box">
+              <svg id="testSvg" viewBox="0 0 680 230" xmlns="http://www.w3.org/2000/svg"></svg>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: HISTORY -->
+        <section id="tab-history" class="panel" hidden>
+          <div class="card">
+            <div class="card-head">
+              <h2>温度变化趋势 (°C)</h2>
+              <div class="segmented seg-sm">
+                <button class="seg-btn hist-range" data-hours="1">1 小时</button>
+                <button class="seg-btn hist-range" data-hours="6">6 小时</button>
+                <button class="seg-btn hist-range active" data-hours="24">24 小时</button>
+              </div>
+            </div>
+            <div class="legend">
+              <span><i style="background:#f53f3f"></i>CPU</span>
+              <span><i style="background:#2073f9"></i>NVMe</span>
+              <span><i style="background:#00b42a"></i>HDD</span>
+              <span><i style="background:#ff7d00"></i>PCIe / 系统</span>
+              <span><i style="background:#7c3aed"></i>环境</span>
+            </div>
+            <div class="svg-box" id="histTempBox">
+              <svg id="histTempSvg" viewBox="0 0 900 230" xmlns="http://www.w3.org/2000/svg"></svg>
+              <div id="histTempTip" class="tooltip" hidden></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>风扇转速趋势 (RPM)</h2>
+              <span class="muted">每 10 秒自动采样，保留最近 24 小时</span>
+            </div>
+            <div class="legend">
+              <span><i style="background:#2073f9"></i>CPU 风扇</span>
+              <span><i style="background:#7c3aed"></i>SSD 风扇</span>
+              <span><i style="background:#00b42a"></i>HDD 风扇</span>
+            </div>
+            <div class="svg-box" id="histRpmBox">
+              <svg id="histRpmSvg" viewBox="0 0 900 230" xmlns="http://www.w3.org/2000/svg"></svg>
+              <div id="histRpmTip" class="tooltip" hidden></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: DRIVER & DIAG -->
+        <section id="tab-driver" class="panel" hidden>
+          <div class="card">
+            <div class="card-head">
+              <h2>硬件平台与驱动状态</h2>
+              <button class="btn sm" id="btnRefreshKmod">刷新状态</button>
+            </div>
+            <div class="kv-grid" id="diagGrid"></div>
+
+            <div class="setting-list">
+              <div class="setting-row">
+                <div>
+                  <div class="setting-title">N5 Pro / N5 Air 实验性 PWM 调速写入</div>
+                  <div class="setting-desc">开启后允许软件控制四区 PWM 转速；关闭后会立即将全部风扇交还主板 EC 自动策略。</div>
+                </div>
+                <button id="btnToggleExp" class="fn-switch" aria-label="实验性 PWM 调速写入"></button>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <div class="setting-title">IT5571 /dev/port 零编译直通降级后端</div>
+                  <div class="setting-desc">当缺少内核头文件或尚未编译驱动时，允许直接通过 IT5571 PMC2 端口接管（需关闭 Secure Boot）。</div>
+                </div>
+                <button id="btnToggleDevport" class="fn-switch" aria-label="零编译直通降级后端"></button>
+              </div>
+            </div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn primary sm" data-kact="rebuild">编译并加载内核驱动</button>
+              <button class="btn sm" data-kact="build">仅编译驱动</button>
+              <button class="btn sm" data-kact="load">加载已缓存驱动</button>
+              <button class="btn sm" data-kact="install-headers">安装内核头文件 (apt)</button>
+              <button class="btn danger sm" data-kact="unload">卸载内核驱动</button>
+              <button class="btn soft sm" id="btnDiagDl">导出诊断包 (.tar.gz)</button>
+            </div>
+            <div class="muted" style="margin-top:11px">
+              SSH 命令：<code>n5fanctl status</code> · <code>n5fanctl mode balanced</code> · <code>n5fan-restore</code> · <code>n5fan-kmod status</code> · <code>sudo n5fan-probe</code>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>驱动编译与任务日志</h2>
+              <span class="badge" id="kmodJobState">空闲</span>
+            </div>
+            <pre class="log" id="kmodLog">暂无任务日志。点击上方按钮可执行驱动编译或加载操作。</pre>
+          </div>
+        </section>
+
+        <!-- TAB 6: SAFETY -->
+        <section id="tab-safety" class="panel" hidden>
+          <div class="card">
+            <div class="card-head">
+              <h2>失效保护阈值</h2>
+              <button class="btn primary sm" id="btnSaveSafety">保存阈值</button>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>CPU 紧急全速阈值 (°C，上限强制 ≤ 95°C)</label>
+                <input type="number" id="fsCpu" min="75" max="95" step="1" value="95">
+              </div>
+              <div class="form-group">
+                <label>HDD 紧急全速阈值 (°C，上限强制 ≤ 55°C)</label>
+                <input type="number" id="fsHdd" min="45" max="55" step="1" value="55">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>停转告警判定时长 (秒)</label>
+                <input type="number" id="fsStallS" min="5" max="60" step="1" value="10">
+              </div>
+              <div class="form-group">
+                <label>停转检测最低指令 PWM (%)</label>
+                <input type="number" id="fsStallPwm" min="15" max="80" step="1" value="30">
+              </div>
+            </div>
+            <div class="setting-list" style="margin-bottom:0">
+              <div class="setting-row">
+                <div>
+                  <div class="setting-title">启用风扇停转检测</div>
+                  <div class="setting-desc">指令占空比高于阈值但转速持续为 0 RPM 时自动 100% 满速并告警（自动排除无测速的 PCIe 口）。</div>
+                </div>
+                <button id="fsStallSwitch" class="fn-switch on" aria-label="启用风扇停转检测"></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>内置七重安全保护机制</h2>
+            </div>
+            <ul class="check-list">
+              <li><span class="ck">✓</span><div><b>DMI 硬件白名单校验</b>：仅对铭凡 N5 / N5 Pro (F8NAA) 与 N5 Air (F8NAB) 开放硬件写通道，拒绝在无关主板上操作 EC。</div></li>
+              <li><span class="ck">✓</span><div><b>温度源丢失满速保护</b>：任意受控区域温度源读取异常时（全部硬盘正常休眠或未装机械盘除外），自动拉升至 100% 全速并告警。</div></li>
+              <li><span class="ck">✓</span><div><b>CPU 过温强制全速</b>：CPU 温度触及紧急阈值（≤95°C）时，无视用户设定强制全机四区 100% 全速。</div></li>
+              <li><span class="ck">✓</span><div><b>HDD 过温强制全速</b>：任意机械硬盘触及紧急阈值（≤55°C）时，强制 HDD 双 92mm 风扇 100% 全速。</div></li>
+              <li><span class="ck">✓</span><div><b>曲线安全下限钳位</b>：前后端双重校验，防止误操作配置 0% 停转曲线导致过热。</div></li>
+              <li><span class="ck">✓</span><div><b>退出 / 停服 / 卸载自动恢复</b>：正常退出、应用停止或卸载时无条件交还主板 EC 自动控温并卸载模块。</div></li>
+              <li><span class="ck">✓</span><div><b>独立看门狗进程 (n5fan-watchdog)</b>：守护进程即使被强杀或心跳超时 15 秒，看门狗仍会自动交还主板 EC 控制。</div></li>
+            </ul>
+            <div class="muted" style="margin-top:14px;border-top:1px solid var(--line-soft);padding-top:11px">
+              底层驱动基于开源项目 <b>ltdstudio/minisforum-n5-it5571</b>（GNU GPL-2.0-only），随包附完整驱动源码与许可证。本应用为社区独立开发，非铭凡官方或飞牛官方软件。
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Experimental Write Confirmation Modal -->
+<div class="modal-mask" id="expModal" hidden>
+  <div class="modal">
+    <h3>确认开启 N5 Pro 调速写入？</h3>
+    <div class="muted">Minisforum N5 Pro (F8NAA) 与 N5 共享 ITE IT5571 EC 与 PMC2 协议，但在上游驱动中标记为实验性机型。开启前请确认：</div>
+    <ul>
+      <li>当前「总览监控」显示的 CPU / SSD / HDD 风扇转速与温度读数合理；</li>
+      <li>开启后默认仍处于 <b>EC 自动</b> 模式，由你主动切换静音 / 均衡 / 自定义曲线；</li>
+      <li>如观察到风扇异常停转或温度异常，请立即点击左下角「恢复 EC 自动」。</li>
+    </ul>
+    <div class="modal-actions">
+      <button class="btn" id="btnCancelExp">暂不开启</button>
+      <button class="btn primary" id="btnConfirmExp">我已核对，开启调速</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const API = location.pathname.startsWith("/app/n5fan") ? "/app/n5fan" : "";
+const FAN_ORDER = ["cpu", "ssd", "hdd", "pcie"];
+const TAB_TITLES = {
+  overview: "总览监控",
+  curves:   "温控曲线",
+  selftest: "风扇自检",
+  history:  "历史趋势",
+  driver:   "驱动与诊断",
+  safety:   "安全保护"
+};
+const FAN_ICONS = {
+  cpu:  `<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>`,
+  ssd:  `<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h6M7 14h4M16 12h.01"/></svg>`,
+  hdd:  `<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="11" r="3"/><path d="M7 17h10"/></svg>`,
+  pcie: `<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="10" rx="2"/><path d="M7 16v4M11 16v4M15 16v4M7 10h3M14 10h3"/></svg>`
+};
+const MODE_META = {
+  ec_auto:     { label: "EC 自动",     desc: "由主板 BIOS / EC 原生 Smart Fan 策略控制，应用仅监控" },
+  quiet:       { label: "静音",        desc: "低噪优先曲线，适合客厅 / 书房 24 小时待机运行" },
+  balanced:    { label: "均衡",        desc: "兼顾噪音与散热，适合日常 Docker、影音与多盘位 NAS" },
+  performance: { label: "性能",        desc: "强力散热曲线，适合满载编译、转码、AI 推理与阵列重建" },
+  custom:      { label: "自定义曲线",   desc: "按你在「温控曲线」页为四区定制的折线独立调速" },
+  fixed:       { label: "手动固定",     desc: "按各区设定的固定占空比恒速运行（受安全下限与过温保护约束）" }
+};
+
+let state = {
+  status: null,
+  config: null,
+  configRev: null,
+  kmod: null,
+  activeTab: "overview",
+  curveZone: "cpu",
+  draftCurve: null,
+  curveDirty: false,
+  zoneDrafts: {},
+  testViewFan: "cpu",
+  histHours: 24,
+  histPoints: [],
+  activeSliderFan: null,
+  prevTestRunning: false,
+  prevKmodRunning: false,
+  stallEnabledDraft: true
+};
+
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function cssVar(name){ return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+let toastTimer = null;
+function toast(msg, isErr=false){
+  const el = $("toast");
+  el.textContent = msg;
+  el.className = "toast show" + (isErr ? " err" : "");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = "toast"; }, 3400);
+}
+
+function applyTheme(th){
+  const t = (th === "dark") ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", t);
+  try { localStorage.setItem("n5fan_theme", t); } catch (e) {}
+  document.querySelectorAll("#themeSwitch .theme-btn").forEach(b => b.classList.toggle("active", b.dataset.th === t));
+  if (state.activeTab === "curves") renderCurveSvg();
+  if (state.activeTab === "selftest") renderSelfTest();
+  if (state.activeTab === "history") renderHistoryCharts();
+}
+
+async function req(method, path, body=null){
+  const opts = { method, cache: "no-store", headers: {} };
+  if (body !== null) {
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }
+  const r = await fetch(API + path, opts);
+  const d = await r.json().catch(() => ({ ok: false, error: "HTTP " + r.status }));
+  if (!r.ok || d.ok === false) {
+    throw new Error(d.error || d.message || ("HTTP " + r.status));
+  }
+  return d;
+}
+
+function evalCurve(pts, t){
+  if (!pts || !pts.length) return 100;
+  const s = pts.slice().sort((a,b) => a[0]-b[0]);
+  if (t <= s[0][0]) return s[0][1];
+  if (t >= s[s.length-1][0]) return s[s.length-1][1];
+  for (let i=0; i<s.length-1; i++){
+    const [t0,p0]=s[i], [t1,p1]=s[i+1];
+    if (t >= t0 && t <= t1){
+      if (t1 === t0) return Math.max(p0, p1);
+      return p0 + (t - t0) / (t1 - t0) * (p1 - p0);
+    }
+  }
+  return s[s.length-1][1];
+}
+
+function tempCls(t, isHdd=false){
+  if (t == null) return "";
+  if (isHdd) return t >= 48 ? "hot" : (t >= 41 ? "warm" : "cool");
+  return t >= 80 ? "hot" : (t >= 62 ? "warm" : "cool");
+}
+
+/* ==================== RENDER HEADER & BANNERS ==================== */
+function renderHeader(){
+  const st = state.status;
+  if (!st) return;
+  const b = st.board || {};
+  const be = st.backend || {};
+  $("hdrSub").textContent = `${b.profile_label || "未识别主板"} · BIOS ${b.bios_version || "-"} · ${be.display_name || "-"}`;
+
+  const pill = $("statusPill");
+  const alerts = st.alerts || [];
+  if (alerts.some(a => a.severity === "critical")) {
+    pill.className = "side-status bad";
+    pill.innerHTML = `<span class="sdot"></span><span>保护告警 (${alerts.length})</span>`;
+  } else if (!be.writable) {
+    pill.className = "side-status warn";
+    pill.innerHTML = `<span class="sdot"></span><span>只读监控模式</span>`;
+  } else if (st.mode === "ec_auto") {
+    pill.className = "side-status ok";
+    pill.innerHTML = `<span class="sdot"></span><span>主板 EC 自动</span>`;
+  } else {
+    pill.className = "side-status acc";
+    pill.innerHTML = `<span class="sdot"></span><span>温控 · ${(MODE_META[st.mode]||{}).label || st.mode}</span>`;
+  }
+
+  const ac = $("alertContainer");
+  ac.innerHTML = alerts.map(a =>
+    `<div class="banner ${a.severity === 'critical' ? 'bad' : 'warn'}"><div class="banner-l"><div><b>[${esc(a.zone.toUpperCase())}]</b> ${esc(a.message)}</div></div></div>`
+  ).join("");
+
+  const showExp = Boolean(b.supported && b.experimental && !st.experimental_write && (be.name === "hwmon" || be.name === "devport"));
+  $("expBanner").hidden = !showExp;
+
+  const showRo = (be.name === "readonly");
+  $("roBanner").hidden = !showRo;
+  if (showRo) {
+    $("roBannerText").textContent = `当前为只读降级模式：${be.reason || "驱动未加载"}。可前往「驱动与诊断」编译加载内核驱动。`;
+  }
+}
+
+/* ==================== OVERVIEW ==================== */
+function renderOverview(){
+  const st = state.status;
+  if (!st) return;
+  const writable = Boolean((st.backend || {}).writable);
+  const mode = st.mode || "ec_auto";
+
+  document.querySelectorAll("#modeBar .seg-btn").forEach(btn => {
+    const m = btn.dataset.mode;
+    btn.classList.toggle("active", m === mode);
+    btn.disabled = (m !== "ec_auto" && !writable);
+  });
+  $("modeDesc").textContent = (MODE_META[mode] || {}).desc || "";
+  $("lastUpdate").textContent = "更新于 " + new Date((st.ts || 0) * 1000).toLocaleTimeString();
+
+  if (!state.activeSliderFan) {
+    const fg = $("fanGrid");
+    fg.innerHTML = FAN_ORDER.map(fid => {
+      const f = (st.fans || {})[fid] || {};
+      const z = (st.zones || {})[fid] || {};
+      const zcfg = (state.config && state.config.zones && state.config.zones[fid]) || {};
+      const pct = f.pwm_pct != null ? Math.round(f.pwm_pct) : null;
+      const barW = pct != null ? pct : 0;
+      const barCls = barW >= 85 ? "hot" : (barW >= 60 ? "warm" : "");
+
+      let badgeCls = "ok", badgeTxt = "EC 自动";
+      if (z.failsafe_active) { badgeCls = "bad"; badgeTxt = "保护全速"; }
+      else if (!writable) { badgeCls = "warn"; badgeTxt = "只读"; }
+      else if (z.effective_mode !== "ec_auto") { badgeCls = "acc"; badgeTxt = (MODE_META[z.effective_mode]||{}).label || z.effective_mode; }
+
+      let rpmHtml;
+      if (!f.has_tach) rpmHtml = `<span class="rpm-val" style="font-size:17px;color:var(--muted);font-weight:600">无测速反馈</span>`;
+      else if (f.rpm == null) rpmHtml = `<span class="rpm-val" style="color:var(--muted)">--</span><span class="rpm-unit">RPM</span>`;
+      else if (f.rpm === 0 && !z.failsafe_active && z.effective_mode === "ec_auto" && (z.control_temp_c == null || z.control_temp_c < 58)) {
+        rpmHtml = `<span class="rpm-val">0</span><span class="rpm-unit">RPM</span><span class="badge ok" style="margin-left:8px;vertical-align:middle">低温停转</span>`;
+      }
+      else rpmHtml = `<span class="rpm-val">${f.rpm}</span><span class="rpm-unit">RPM</span>`;
+
+      const tempStr = z.all_standby ? "休眠中" : (z.control_temp_c != null ? z.control_temp_c.toFixed(1) + "°C" : "--");
+      const fixedVal = Math.round(zcfg.fixed_pwm_pct != null ? zcfg.fixed_pwm_pct : 50);
+
+      return `<div class="fan-card ${z.failsafe_active ? 'failsafe' : ''}">
+        <div class="fan-top">
+          <div class="fan-ident">
+            <div class="fan-ic ${fid}">${FAN_ICONS[fid] || ""}</div>
+            <div style="min-width:0">
+              <div class="fan-name">${esc(f.name || fid)}</div>
+              <div class="fan-hw">${esc(f.hw_desc || "")}</div>
+            </div>
+          </div>
+          <span class="badge ${badgeCls}">${esc(badgeTxt)}</span>
+        </div>
+        <div class="fan-metrics">
+          <div>${rpmHtml}</div>
+          <div class="pwm-val">${pct != null ? pct + "%" : "EC 托管"}</div>
+        </div>
+        <div class="bar"><div class="bar-fill ${barCls}" style="width:${barW}%"></div></div>
+        <div class="fan-meta">
+          <span>控制温 <strong>${esc(tempStr)}</strong></span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(z.failsafe_reason || z.source_used || '')}">${esc(z.failsafe_reason || z.source_used || "未绑定")}</span>
+        </div>
+        <div class="fan-quick">
+          <span class="muted" style="white-space:nowrap">定速 <b style="color:var(--text)" data-qval="${fid}">${fixedVal}%</b></span>
+          <input type="range" min="0" max="100" value="${fixedVal}" data-qfan="${fid}" ${writable ? "" : "disabled"}>
+          <button class="btn ghost sm" data-editz="${fid}">调曲线</button>
+        </div>
+      </div>`;
+    }).join("");
+
+    fg.querySelectorAll("input[data-qfan]").forEach(inp => {
+      const fan = inp.dataset.qfan;
+      const lbl = fg.querySelector(`b[data-qval="${fan}"]`);
+      inp.addEventListener("pointerdown", () => { state.activeSliderFan = fan; });
+      inp.addEventListener("input", () => {
+        state.activeSliderFan = fan;
+        if (lbl) lbl.textContent = inp.value + "%";
+      });
+      const release = () => { if (state.activeSliderFan === fan) state.activeSliderFan = null; };
+      inp.addEventListener("pointerup", release);
+      inp.addEventListener("pointercancel", release);
+      inp.addEventListener("blur", release);
+      inp.addEventListener("change", async () => {
+        release();
+        try {
+          const res = await req("POST", "/api/zone/fixed", { fan, pwm_pct: Number(inp.value) });
+          if (state.config && state.config.zones && state.config.zones[fan]) {
+            state.config.zones[fan].fixed_pwm_pct = res.pwm_pct;
+            state.config.zones[fan].mode_override = "fixed";
+          }
+          toast(`${fan.toUpperCase()} 已锁定至 ${res.pwm_pct}%`);
+          await refreshAll();
+        } catch (e) { toast(e.message, true); }
+      });
+    });
+    fg.querySelectorAll("button[data-editz]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.curveZone = btn.dataset.editz;
+        state.curveDirty = false;
+        switchTab("curves");
+      });
+    });
+  }
+
+  const sg = $("sensorGrid");
+  const allS = Object.values(st.sensors || {}).filter(s => !s.id.startsWith("group:"));
+  const order = { cpu: 1, ec: 2, nvme: 3, hdd: 4, gpu: 5, pcie: 6 };
+  allS.sort((a,b) => (order[a.group]||9) - (order[b.group]||9) || a.id.localeCompare(b.id));
+  if (!allS.length) {
+    sg.innerHTML = `<div class="muted">暂无可用传感器读数</div>`;
+  } else {
+    sg.innerHTML = allS.map(s => {
+      let valHtml;
+      if (s.standby) valHtml = `<div class="s-temp sleep">休眠中</div>`;
+      else if (s.temp_c == null) valHtml = `<div class="s-temp" style="color:var(--muted)">--</div>`;
+      else valHtml = `<div class="s-temp ${tempCls(s.temp_c, s.group === 'hdd')}">${s.temp_c.toFixed(1)}°C</div>`;
+      return `<div class="s-chip">
+        <div style="min-width:0">
+          <div class="s-name" title="${esc(s.label)}">${esc(s.label)}</div>
+          <div class="s-det">${esc(s.detail || s.id)}</div>
+        </div>
+        ${valHtml}
+      </div>`;
+    }).join("");
+  }
+}
+
+/* ==================== CURVE EDITOR ==================== */
+const C_PAD = { l: 46, r: 22, t: 18, b: 34 };
+const C_W = 680, C_H = 320;
+const C_TMIN = 20, C_TMAX = 100;
+function cx(t){ return C_PAD.l + (t - C_TMIN) / (C_TMAX - C_TMIN) * (C_W - C_PAD.l - C_PAD.r); }
+function cy(p){ return C_H - C_PAD.b - (p / 100) * (C_H - C_PAD.t - C_PAD.b); }
+function invCx(x){ return C_TMIN + (x - C_PAD.l) / (C_W - C_PAD.l - C_PAD.r) * (C_TMAX - C_TMIN); }
+function invCy(y){ return (C_H - C_PAD.b - y) / (C_H - C_PAD.t - C_PAD.b) * 100; }
+
+function updateCurveDirtyBadges(){
+  const dirtyIds = Object.keys(state.zoneDrafts);
+  document.querySelectorAll("#curveZoneTabs .seg-btn").forEach(b => {
+    const cz = b.dataset.cz;
+    if (!b.dataset.baseLabel) b.dataset.baseLabel = b.textContent.trim();
+    b.textContent = state.zoneDrafts[cz] ? (b.dataset.baseLabel + " •") : b.dataset.baseLabel;
+  });
+  const btn = $("btnSaveCurve");
+  if (btn) {
+    btn.textContent = dirtyIds.length > 1 ? `保存并应用 (${dirtyIds.length} 区)` : "保存并应用";
+  }
+}
+
+function captureCurrentZoneDraft(){
+  if (!state.config || !state.draftCurve) return;
+  const fid = state.curveZone;
+  const checked = Array.from($("zSources").querySelectorAll("input:checked")).map(i => i.value);
+  state.zoneDrafts[fid] = {
+    sources: checked.length ? checked : (state.config.zones[fid].sources || []),
+    mode_override: $("zModeOverride").value,
+    hysteresis_c: Number($("zHyst").value),
+    min_start_pwm_pct: Number($("zMinStart").value),
+    ramp_up_step_pct: Number($("zRampUp").value),
+    ramp_down_step_pct: Number($("zRampDn").value),
+    fixed_pwm_pct: Number($("zFixed").value),
+    curve: state.draftCurve.map(pt => [Number(pt[0]), Number(pt[1])])
+  };
+  state.curveDirty = true;
+  updateCurveDirtyBadges();
+}
+
+function loadZoneIntoEditor(){
+  if (!state.config) return;
+  const fid = state.curveZone;
+  const baseCfg = state.config.zones[fid];
+  const zcfg = state.zoneDrafts[fid] ? Object.assign({}, baseCfg, state.zoneDrafts[fid]) : baseCfg;
+  state.draftCurve = zcfg.curve.map(pt => [Number(pt[0]), Number(pt[1])]);
+  state.curveDirty = Boolean(state.zoneDrafts[fid]);
+
+  document.querySelectorAll("#curveZoneTabs .seg-btn").forEach(b => {
+    b.classList.toggle("active", b.dataset.cz === fid);
+  });
+  $("zModeOverride").value = zcfg.mode_override || "follow";
+  $("zHyst").value = zcfg.hysteresis_c;
+  $("zMinStart").value = zcfg.min_start_pwm_pct;
+  $("zRampUp").value = zcfg.ramp_up_step_pct;
+  $("zRampDn").value = zcfg.ramp_down_step_pct;
+  $("zFixed").value = zcfg.fixed_pwm_pct;
+  $("zFixedLbl").textContent = Math.round(zcfg.fixed_pwm_pct) + "%";
+
+  const sensors = (state.status && state.status.sensors) || {};
+  const selected = new Set(zcfg.sources || []);
+  const list = Object.values(sensors).sort((a,b) => {
+    const ag = a.id.startsWith("group:") ? 0 : 1;
+    const bg = b.id.startsWith("group:") ? 0 : 1;
+    return ag - bg || a.id.localeCompare(b.id);
+  });
+  for (const sid of selected) {
+    if (!sensors[sid]) list.push({ id: sid, label: sid + " (离线)", temp_c: null, standby: false });
+  }
+  $("zSources").innerHTML = list.map(s => {
+    const t = s.standby ? "休眠" : (s.temp_c != null ? s.temp_c.toFixed(1) + "°C" : "--");
+    return `<label class="src-item">
+      <input type="checkbox" value="${esc(s.id)}" ${selected.has(s.id) ? "checked" : ""}>
+      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(s.label)}">${esc(s.label)}</span>
+      <span class="st">${esc(t)}</span>
+    </label>`;
+  }).join("");
+  $("zSources").querySelectorAll("input[type=checkbox]").forEach(cb => {
+    cb.addEventListener("change", captureCurrentZoneDraft);
+  });
+
+  updateCurveDirtyBadges();
+  renderCurveSvg();
+}
+
+function getFloorCurve(fid){
+  return (state.status && state.status.safety_floors && state.status.safety_floors[fid]) || [[30, 20], [90, 100]];
+}
+
+function clampPointToFloor(fid, t, p){
+  const ct = Math.round(Math.max(C_TMIN, Math.min(C_TMAX, t)));
+  const floorP = evalCurve(getFloorCurve(fid), ct);
+  const cp = Math.round(Math.max(floorP, Math.min(100, p)));
+  return [ct, cp];
+}
+
+let dragIdx = -1;
+
+function renderCurveSvg(){
+  const svg = $("curveSvg");
+  if (!state.draftCurve) return;
+  const fid = state.curveZone;
+  const dragRef = dragIdx >= 0 ? state.draftCurve[dragIdx] : null;
+  const pts = state.draftCurve.slice().sort((a,b) => a[0]-b[0]);
+  state.draftCurve = pts;
+  if (dragRef) dragIdx = pts.indexOf(dragRef);
+  const floor = getFloorCurve(fid);
+
+  const cGrid = cssVar("--svg-grid") || "#eaeef4";
+  const cAxis = cssVar("--svg-axis") || "#86909c";
+  const cBrand = cssVar("--brand") || "#2073f9";
+  const cOk = cssVar("--ok") || "#00b42a";
+  const cText = cssVar("--text") || "#1d2129";
+  const cCard = cssVar("--card") || "#ffffff";
+
+  let html = `<defs><linearGradient id="cArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${cBrand}" stop-opacity="0.22"/><stop offset="100%" stop-color="${cBrand}" stop-opacity="0.02"/></linearGradient></defs>`;
+  for (let p=0; p<=100; p+=20){
+    const y = cy(p);
+    html += `<line x1="${C_PAD.l}" y1="${y}" x2="${C_W-C_PAD.r}" y2="${y}" stroke="${cGrid}" stroke-width="1"/>`;
+    html += `<text x="${C_PAD.l-8}" y="${y+4}" text-anchor="end" fill="${cAxis}" font-size="11">${p}%</text>`;
+  }
+  for (let t=C_TMIN; t<=C_TMAX; t+=10){
+    const x = cx(t);
+    html += `<line x1="${x}" y1="${C_PAD.t}" x2="${x}" y2="${C_H-C_PAD.b}" stroke="${cGrid}" stroke-width="1"/>`;
+    html += `<text x="${x}" y="${C_H-12}" text-anchor="middle" fill="${cAxis}" font-size="11">${t}°C</text>`;
+  }
+
+  let fPoly = `${cx(C_TMIN)},${cy(0)} `;
+  for (let t=C_TMIN; t<=C_TMAX; t+=2) fPoly += `${cx(t).toFixed(1)},${cy(evalCurve(floor, t)).toFixed(1)} `;
+  fPoly += `${cx(C_TMAX)},${cy(0)}`;
+  html += `<polygon points="${fPoly}" fill="rgba(245,63,63,0.10)" stroke="rgba(245,63,63,0.45)" stroke-width="1.2" stroke-dasharray="4 3"/>`;
+
+  const ext = [[C_TMIN, pts[0][1]], ...pts, [C_TMAX, pts[pts.length-1][1]]];
+  const lineStr = ext.map(([t,p]) => `${cx(t).toFixed(1)},${cy(p).toFixed(1)}`).join(" ");
+  const areaStr = `${cx(C_TMIN)},${cy(0)} ` + lineStr + ` ${cx(C_TMAX)},${cy(0)}`;
+  html += `<polygon points="${areaStr}" fill="url(#cArea)"/>`;
+  html += `<polyline points="${lineStr}" fill="none" stroke="${cBrand}" stroke-width="2.6" stroke-linejoin="round"/>`;
+
+  const zrt = state.status && state.status.zones && state.status.zones[fid];
+  if (zrt && zrt.control_temp_c != null) {
+    const ct = Math.max(C_TMIN, Math.min(C_TMAX, zrt.control_temp_c));
+    const cp = evalCurve(pts, zrt.control_temp_c);
+    html += `<line x1="${cx(ct)}" y1="${C_PAD.t}" x2="${cx(ct)}" y2="${C_H-C_PAD.b}" stroke="${cOk}" stroke-width="1.4" stroke-dasharray="4 4"/>`;
+    html += `<circle cx="${cx(ct)}" cy="${cy(cp)}" r="5" fill="${cOk}" stroke="${cCard}" stroke-width="2"/>`;
+    html += `<text x="${Math.min(C_W-115, cx(ct)+8)}" y="${C_PAD.t+14}" fill="${cOk}" font-size="11.5" font-weight="650">当前 ${zrt.control_temp_c.toFixed(1)}°C → ${Math.round(cp)}%</text>`;
+  }
+
+  pts.forEach(([t,p], i) => {
+    const x = cx(t), y = cy(p);
+    html += `<g data-pt="${i}" style="cursor:grab">
+      <circle cx="${x}" cy="${y}" r="12" fill="transparent"/>
+      <circle cx="${x}" cy="${y}" r="6.5" fill="${i===dragIdx ? cBrand : cCard}" stroke="${cBrand}" stroke-width="2.5"/>
+      <text x="${x}" y="${Math.max(14, y-11)}" text-anchor="middle" fill="${cText}" font-size="11" font-weight="650">${t}° / ${p}%</text>
+    </g>`;
+  });
+
+  svg.innerHTML = html;
+
+  $("ptTable").innerHTML = pts.map(([t,p], i) =>
+    `<span class="pt-pill">${t}°C → <b>${p}%</b>${pts.length > 2 ? `<button data-delpt="${i}" title="删除此节点">×</button>` : ""}</span>`
+  ).join("");
+  $("ptTable").querySelectorAll("button[data-delpt]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.delpt);
+      if (state.draftCurve.length > 2) {
+        state.draftCurve.splice(idx, 1);
+        captureCurrentZoneDraft();
+        renderCurveSvg();
+      }
+    });
+  });
+}
+
+function svgPointFromEvent(svg, ev){
+  const r = svg.getBoundingClientRect();
+  return {
+    x: (ev.clientX - r.left) * (C_W / r.width),
+    y: (ev.clientY - r.top) * (C_H / r.height)
+  };
+}
+
+function initCurvePointerEvents(){
+  const svg = $("curveSvg");
+  svg.addEventListener("pointerdown", ev => {
+    const g = ev.target.closest("g[data-pt]");
+    if (g) {
+      dragIdx = Number(g.dataset.pt);
+      svg.setPointerCapture(ev.pointerId);
+      ev.preventDefault();
+      return;
+    }
+    const { x, y } = svgPointFromEvent(svg, ev);
+    if (x < C_PAD.l || x > C_W - C_PAD.r || y < C_PAD.t || y > C_H - C_PAD.b) return;
+    if (!state.draftCurve || state.draftCurve.length >= 10) return;
+    const pt = clampPointToFloor(state.curveZone, invCx(x), invCy(y));
+    state.draftCurve.push(pt);
+    captureCurrentZoneDraft();
+    renderCurveSvg();
+  });
+
+  svg.addEventListener("pointermove", ev => {
+    if (dragIdx < 0 || !state.draftCurve) return;
+    const { x, y } = svgPointFromEvent(svg, ev);
+    const [nt, np] = clampPointToFloor(state.curveZone, invCx(x), invCy(y));
+    state.draftCurve[dragIdx][0] = nt;
+    state.draftCurve[dragIdx][1] = np;
+    captureCurrentZoneDraft();
+    renderCurveSvg();
+  });
+
+  const endDrag = () => {
+    if (dragIdx >= 0) {
+      dragIdx = -1;
+      renderCurveSvg();
+    }
+  };
+  svg.addEventListener("pointerup", endDrag);
+  svg.addEventListener("pointercancel", endDrag);
+
+  svg.addEventListener("dblclick", ev => {
+    const g = ev.target.closest("g[data-pt]");
+    if (!g || !state.draftCurve || state.draftCurve.length <= 2) return;
+    state.draftCurve.splice(Number(g.dataset.pt), 1);
+    captureCurrentZoneDraft();
+    renderCurveSvg();
+  });
+}
+
+async function saveCurveZone(){
+  if (!state.config) return;
+  const fid = state.curveZone;
+  const checked = Array.from($("zSources").querySelectorAll("input:checked")).map(i => i.value);
+  if (!checked.length) { toast("请至少选择一个温度源", true); return; }
+
+  captureCurrentZoneDraft();
+  const zonesPayload = {};
+  const savedIds = Object.keys(state.zoneDrafts);
+  for (const zid of savedIds) {
+    zonesPayload[zid] = state.zoneDrafts[zid];
+  }
+
+  try {
+    // Send ONLY edited zone fields (never calibration or untouched zones)
+    const res = await req("PUT", "/api/config", { config: { zones: zonesPayload } });
+    state.config = res.config;
+    if (res.config_rev != null) state.configRev = res.config_rev;
+    state.zoneDrafts = {};
+    state.curveDirty = false;
+    loadZoneIntoEditor();
+    const curMode = res.config.mode;
+    const zOv = res.config.zones[fid].mode_override;
+    const zoneNames = savedIds.map(z => z.toUpperCase()).join(" / ");
+    if (zOv === "follow" && curMode !== "custom") {
+      toast(`${zoneNames} 曲线已保存（当前全局为「${(MODE_META[curMode]||{}).label || curMode}」，切至「自定义曲线」后生效）`);
+    } else {
+      toast(`${zoneNames} 曲线与参数已保存并应用`);
+    }
+    await refreshAll();
+  } catch (e) { toast(e.message, true); }
+}
+
+/* ==================== SELF-TEST ==================== */
+function renderSelfTest(){
+  const st = state.status;
+  if (!st) return;
+  const writable = Boolean((st.backend || {}).writable);
+  const t = st.self_test || {};
+
+  $("testRunningBox").hidden = !t.running;
+  $("btnStopTest").hidden = !t.running;
+  if (t.running) {
+    const p = t.total ? Math.round((t.progress / t.total) * 100) : 0;
+    $("testMsg").textContent = t.message || "扫频自检中…";
+    $("testPct").textContent = p + "%";
+    $("testProgBar").style.width = p + "%";
+    if (t.fan) state.testViewFan = t.fan;
+  }
+
+  $("testGrid").innerHTML = FAN_ORDER.map(fid => {
+    const f = (st.fans || {})[fid] || {};
+    const cal = state.config && state.config.zones && state.config.zones[fid] && state.config.zones[fid].calibration;
+    const isSel = state.testViewFan === fid;
+    return `<div class="fan-card" style="${isSel ? 'border-color:var(--brand)' : ''}">
+      <div class="fan-top">
+        <div class="fan-ident">
+          <div class="fan-ic ${fid}">${FAN_ICONS[fid] || ""}</div>
+          <div>
+            <div class="fan-name">${esc(f.name || fid)}</div>
+            <div class="fan-hw">${cal ? "校准于 " + new Date(cal.ts*1000).toLocaleDateString() : "尚未校准"}</div>
+          </div>
+        </div>
+        <button class="btn ghost sm" data-viewcal="${fid}">查看</button>
+      </div>
+      <div class="fan-meta">
+        <span>最大转速 <strong>${cal && cal.max_rpm != null ? cal.max_rpm + " RPM" : "--"}</strong></span>
+        <span>启转 PWM <strong>${cal && cal.min_start_pwm_pct != null ? cal.min_start_pwm_pct + "%" : "--"}</strong></span>
+      </div>
+      <button class="btn primary sm full" data-runtest="${fid}" ${(writable && !t.running) ? "" : "disabled"}>开始安全扫频</button>
+    </div>`;
+  }).join("");
+
+  $("testGrid").querySelectorAll("button[data-viewcal]").forEach(b => {
+    b.addEventListener("click", () => { state.testViewFan = b.dataset.viewcal; renderSelfTest(); });
+  });
+  $("testGrid").querySelectorAll("button[data-runtest]").forEach(b => {
+    b.addEventListener("click", async () => {
+      try {
+        const res = await req("POST", "/api/test", { fan: b.dataset.runtest });
+        state.testViewFan = b.dataset.runtest;
+        toast(res.message || "自检已启动");
+        await refreshAll();
+      } catch (e) { toast(e.message, true); }
+    });
+  });
+
+  const fid = state.testViewFan;
+  const activePts = (t.running && t.fan === fid && t.points && t.points.length)
+    ? t.points
+    : (state.config && state.config.zones[fid] && state.config.zones[fid].calibration && state.config.zones[fid].calibration.points) || [];
+  $("testChartTitle").textContent = `${fid.toUpperCase()} 风扇特性曲线（${activePts.length} 个实测点）`;
+  renderTestSvg(activePts);
+}
+
+function renderTestSvg(pts){
+  const svg = $("testSvg");
+  const W=680, H=230, pl=56, pr=20, pt=16, pb=30;
+  const cGrid = cssVar("--svg-grid") || "#eaeef4";
+  const cAxis = cssVar("--svg-axis") || "#86909c";
+  const cOk = cssVar("--ok") || "#00b42a";
+  const cCard = cssVar("--card") || "#ffffff";
+  const cText = cssVar("--text") || "#1d2129";
+
+  const maxRpm = Math.max(1500, ...pts.map(p => p.rpm || 0)) * 1.1;
+  const sx = v => pl + (v / 100) * (W - pl - pr);
+  const sy = v => H - pb - (v / maxRpm) * (H - pt - pb);
+  let html = "";
+  for (let i=0; i<=4; i++){
+    const rv = Math.round(maxRpm * i / 4);
+    const y = sy(rv);
+    html += `<line x1="${pl}" y1="${y}" x2="${W-pr}" y2="${y}" stroke="${cGrid}"/>`;
+    html += `<text x="${pl-8}" y="${y+4}" text-anchor="end" fill="${cAxis}" font-size="11">${rv}</text>`;
+  }
+  for (let p=0; p<=100; p+=20){
+    const x = sx(p);
+    html += `<line x1="${x}" y1="${pt}" x2="${x}" y2="${H-pb}" stroke="${cGrid}"/>`;
+    html += `<text x="${x}" y="${H-10}" text-anchor="middle" fill="${cAxis}" font-size="11">${p}%</text>`;
+  }
+  if (!pts.length) {
+    html += `<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="${cAxis}" font-size="13">暂无扫频数据 — 开启调速写入后点击上方「开始安全扫频」</text>`;
+  } else {
+    const sorted = pts.slice().sort((a,b) => a.pwm_pct - b.pwm_pct);
+    const poly = sorted.map(p => `${sx(p.pwm_pct).toFixed(1)},${sy(p.rpm||0).toFixed(1)}`).join(" ");
+    html += `<polyline points="${poly}" fill="none" stroke="${cOk}" stroke-width="2.5"/>`;
+    sorted.forEach(p => {
+      const x = sx(p.pwm_pct), y = sy(p.rpm||0);
+      html += `<circle cx="${x}" cy="${y}" r="4.5" fill="${cCard}" stroke="${cOk}" stroke-width="2.2"/>`;
+      html += `<text x="${x}" y="${Math.max(12, y-9)}" text-anchor="middle" fill="${cText}" font-size="10.5" font-weight="600">${p.rpm}</text>`;
+    });
+  }
+  svg.innerHTML = html;
+}
+
+/* ==================== HISTORY ==================== */
+async function loadHistory(){
+  try {
+    const res = await req("GET", `/api/history?hours=${state.histHours}`);
+    state.histPoints = res.points || [];
+    renderHistoryCharts();
+  } catch (e) {}
+}
+
+function renderMultiChart(svgId, tipId, pts, series, unit, yMinFix=null, yMaxFix=null){
+  const svg = $(svgId);
+  const tip = $(tipId);
+  const W=900, H=230, pl=52, pr=18, pt=14, pb=28;
+  const cGrid = cssVar("--svg-grid") || "#eaeef4";
+  const cAxis = cssVar("--svg-axis") || "#86909c";
+
+  if (!pts.length) {
+    svg.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="${cAxis}" font-size="13">正在采集历史数据（每 10 秒记录一点）…</text>`;
+    return;
+  }
+  let vals = [];
+  pts.forEach(p => series.forEach(s => { const v = s.get(p); if (v != null) vals.push(v); }));
+  const yMin = yMinFix != null ? yMinFix : Math.max(0, Math.floor((Math.min(...vals, 20) - 5) / 5) * 5);
+  const yMax = yMaxFix != null ? yMaxFix : Math.ceil((Math.max(...vals, 60) + 5) / 5) * 5;
+  const t0 = pts[0].ts, t1 = Math.max(t0 + 10, pts[pts.length - 1].ts);
+  const sx = ts => pl + ((ts - t0) / (t1 - t0)) * (W - pl - pr);
+  const sy = v => H - pb - ((v - yMin) / Math.max(1, yMax - yMin)) * (H - pt - pb);
+
+  let html = "";
+  for (let i=0; i<=4; i++){
+    const v = Math.round(yMin + (yMax - yMin) * i / 4);
+    const y = sy(v);
+    html += `<line x1="${pl}" y1="${y}" x2="${W-pr}" y2="${y}" stroke="${cGrid}"/>`;
+    html += `<text x="${pl-7}" y="${y+4}" text-anchor="end" fill="${cAxis}" font-size="11">${v}${unit}</text>`;
+  }
+  for (let i=0; i<=4; i++){
+    const ts = t0 + (t1 - t0) * i / 4;
+    const x = sx(ts);
+    const lbl = new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    html += `<text x="${x}" y="${H-8}" text-anchor="middle" fill="${cAxis}" font-size="11">${lbl}</text>`;
+  }
+
+  series.forEach(s => {
+    let seg = [];
+    pts.forEach(p => {
+      const v = s.get(p);
+      if (v != null) seg.push(`${sx(p.ts).toFixed(1)},${sy(v).toFixed(1)}`);
+      else if (seg.length > 1) {
+        html += `<polyline points="${seg.join(' ')}" fill="none" stroke="${s.color}" stroke-width="2.1"/>`;
+        seg = [];
+      } else { seg = []; }
+    });
+    if (seg.length > 1) html += `<polyline points="${seg.join(' ')}" fill="none" stroke="${s.color}" stroke-width="2.1"/>`;
+  });
+  html += `<line id="${svgId}_hl" x1="0" y1="${pt}" x2="0" y2="${H-pb}" stroke="${cAxis}" stroke-dasharray="3 3" visibility="hidden"/>`;
+  svg.innerHTML = html;
+
+  svg.onmousemove = ev => {
+    const r = svg.getBoundingClientRect();
+    const x = (ev.clientX - r.left) * (W / r.width);
+    const ratio = Math.max(0, Math.min(1, (x - pl) / (W - pl - pr)));
+    const idx = Math.min(pts.length - 1, Math.round(ratio * (pts.length - 1)));
+    const p = pts[idx];
+    const hl = $(svgId + "_hl");
+    if (hl) { hl.setAttribute("x1", sx(p.ts)); hl.setAttribute("x2", sx(p.ts)); hl.setAttribute("visibility", "visible"); }
+    const rows = series.map(s => {
+      const v = s.get(p);
+      return `<div style="color:${s.color}">${s.label}: <b>${v != null ? v + unit : "--"}</b></div>`;
+    }).join("");
+    tip.innerHTML = `<div style="color:var(--muted);margin-bottom:3px">${new Date(p.ts*1000).toLocaleTimeString()}</div>${rows}`;
+    tip.hidden = false;
+    tip.style.left = Math.min(r.width - 155, Math.max(10, ev.clientX - r.left + 12)) + "px";
+    tip.style.top = "12px";
+  };
+  svg.onmouseleave = () => {
+    tip.hidden = true;
+    const hl = $(svgId + "_hl");
+    if (hl) hl.setAttribute("visibility", "hidden");
+  };
+}
+
+function renderHistoryCharts(){
+  const pts = state.histPoints || [];
+  renderMultiChart("histTempSvg", "histTempTip", pts, [
+    { label: "CPU",   color: "#f53f3f", get: p => p.temps && p.temps.cpu },
+    { label: "NVMe",  color: "#2073f9", get: p => p.temps && p.temps.nvme },
+    { label: "HDD",   color: "#00b42a", get: p => p.temps && p.temps.hdd },
+    { label: "PCIe",  color: "#ff7d00", get: p => p.temps && p.temps.pcie },
+    { label: "环境",   color: "#7c3aed", get: p => p.temps && p.temps.ambient }
+  ], "°C", 15, null);
+
+  renderMultiChart("histRpmSvg", "histRpmTip", pts, [
+    { label: "CPU 风扇", color: "#2073f9", get: p => p.rpm && p.rpm.cpu },
+    { label: "SSD 风扇", color: "#7c3aed", get: p => p.rpm && p.rpm.ssd },
+    { label: "HDD 风扇", color: "#00b42a", get: p => p.rpm && p.rpm.hdd }
+  ], " RPM", 0, null);
+}
+
+/* ==================== DRIVER & SAFETY ==================== */
+async function loadKmodStatus(){
+  try {
+    const res = await req("GET", "/api/kmod/status");
+    state.kmod = res.kmod || {};
+    renderDriverTab(res.job || {});
+  } catch (e) {}
+}
+
+function renderDriverTab(job={}){
+  const st = state.status || {};
+  const b = st.board || {};
+  const be = st.backend || {};
+  const k = state.kmod || {};
+  const sbTxt = k.secure_boot || (b.secure_boot === true ? "enabled" : (b.secure_boot === false ? "disabled" : "unknown"));
+  const items = [
+    ["DMI 识别型号", b.profile_label || "-"],
+    ["BIOS / EC 版本", `${b.bios_version || "-"} / EC ${b.ec_firmware_release || "-"}`],
+    ["Linux 内核", k.kernel || "-"],
+    ["当前活跃后端", `${be.display_name || "-"}（${be.writable ? "可写" : "只读"}）`],
+    ["内核模块状态", k.loaded ? `已加载 (${k.hwmon_path || "hwmon"})` : "未加载"],
+    ["内核头文件", k.headers_ok ? `已就绪 (${k.headers_dir})` : "缺失（点击下方安装）"],
+    ["编译工具链", `宿主机 gcc=${k.host_toolchain ? "有" : "无"} · Docker=${k.docker_available ? "有" : "无"} · 内核 GCC=${k.kernel_gcc_major || "?"}`],
+    ["Secure Boot / Lockdown", `${sbTxt} / ${b.lockdown || "-"}`]
+  ];
+  $("diagGrid").innerHTML = items.map(([kk,vv]) =>
+    `<div class="kv"><div class="k">${esc(kk)}</div><div class="v">${esc(vv)}</div></div>`
+  ).join("");
+
+  $("btnToggleExp").classList.toggle("on", Boolean(st.experimental_write));
+  $("btnToggleDevport").classList.toggle("on", Boolean(st.allow_devport_fallback));
+
+  const j = job.status ? job : (st.kmod_job || {});
+  const js = $("kmodJobState");
+  if (j.running) { js.className = "badge acc"; js.textContent = `执行中: ${j.action}…`; }
+  else if (j.status === "done") { js.className = "badge ok"; js.textContent = `已完成 (${j.action})`; }
+  else if (j.status === "failed") { js.className = "badge bad"; js.textContent = `失败 (rc=${j.rc})`; }
+  else { js.className = "badge"; js.textContent = "空闲"; }
+
+  if (j.log) {
+    $("kmodLog").textContent = j.log;
+    $("kmodLog").scrollTop = $("kmodLog").scrollHeight;
+  }
+}
+
+function loadSafetyForm(){
+  if (!state.config || !state.config.failsafe) return;
+  const fs = state.config.failsafe;
+  $("fsCpu").value = fs.cpu_emergency_c;
+  $("fsHdd").value = fs.hdd_emergency_c;
+  $("fsStallS").value = fs.stall_detect_s;
+  $("fsStallPwm").value = fs.stall_min_pwm_pct;
+  state.stallEnabledDraft = Boolean(fs.stall_detect_enabled);
+  $("fsStallSwitch").classList.toggle("on", state.stallEnabledDraft);
+}
+
+/* ==================== TAB SWITCHING & POLLING ==================== */
+function switchTab(tab){
+  state.activeTab = tab;
+  $("pageTitle").textContent = TAB_TITLES[tab] || "N5 Pro 风扇控制";
+  document.querySelectorAll("#tabNav .nav-item").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+  document.querySelectorAll("section.panel").forEach(p => p.hidden = (p.id !== "tab-" + tab));
+  if (tab === "curves") loadZoneIntoEditor();
+  if (tab === "selftest") renderSelfTest();
+  if (tab === "history") loadHistory();
+  if (tab === "driver") loadKmodStatus();
+  if (tab === "safety") loadSafetyForm();
+}
+
+async function refreshAll(){
+  try {
+    const st = await req("GET", "/api/status");
+    const testRunning = Boolean(st.self_test && st.self_test.running);
+    const kmodRunning = Boolean(st.kmod_job && st.kmod_job.running);
+    const testJustEnded = state.prevTestRunning && !testRunning;
+    const kmodJustEnded = state.prevKmodRunning && !kmodRunning;
+    state.prevTestRunning = testRunning;
+    state.prevKmodRunning = kmodRunning;
+
+    state.status = st;
+    const revChanged = (st.config_rev != null && st.config_rev !== state.configRev);
+    if (!state.config || testJustEnded || revChanged) {
+      const cr = await req("GET", "/api/config");
+      state.config = cr.config;
+      state.configRev = cr.config_rev != null ? cr.config_rev : st.config_rev;
+      loadSafetyForm();
+      if (state.activeTab === "curves" && !state.zoneDrafts[state.curveZone]) {
+        loadZoneIntoEditor();
+      }
+      if (testJustEnded && st.self_test && st.self_test.message) {
+        toast(st.self_test.message, st.self_test.status === "failed" || st.self_test.status === "aborted");
+      }
+    }
+    renderHeader();
+    renderOverview();
+    if (state.activeTab === "curves" && !state.curveDirty) renderCurveSvg();
+    if (state.activeTab === "selftest") renderSelfTest();
+    if (state.activeTab === "driver") {
+      renderDriverTab(st.kmod_job || {});
+      if (kmodRunning || kmodJustEnded) await loadKmodStatus();
+    }
+  } catch (e) {
+    $("hdrSub").textContent = "连接 n5fand 失败：" + e.message;
+  }
+}
+
+/* ==================== EVENTS ==================== */
+document.addEventListener("DOMContentLoaded", async () => {
+  // Restore user theme (defaults to fnOS signature light theme)
+  let savedTh = "light";
+  try { savedTh = localStorage.getItem("n5fan_theme") || "light"; } catch (e) {}
+  applyTheme(savedTh);
+  document.querySelectorAll("#themeSwitch .theme-btn").forEach(b => {
+    b.addEventListener("click", () => applyTheme(b.dataset.th));
+  });
+
+  initCurvePointerEvents();
+
+  document.querySelectorAll("#tabNav .nav-item").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+  $("btnGoDriver").addEventListener("click", () => switchTab("driver"));
+
+  document.querySelectorAll("#modeBar .seg-btn").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      try {
+        const res = await req("POST", "/api/mode", { mode: btn.dataset.mode });
+        state.config = res.config;
+        toast(`已切换至「${(MODE_META[res.mode]||{}).label || res.mode}」`);
+        await refreshAll();
+      } catch (e) { toast(e.message, true); }
+    });
+  });
+
+  $("btnRestoreTop").addEventListener("click", async () => {
+    try {
+      const res = await req("POST", "/api/restore", {});
+      state.config = null;
+      toast(res.message || "已交还主板 EC 自动控制");
+      await refreshAll();
+    } catch (e) { toast(e.message, true); }
+  });
+
+  const openExp = () => { $("expModal").hidden = false; };
+  $("btnOpenExpModal").addEventListener("click", openExp);
+  $("btnCancelExp").addEventListener("click", () => { $("expModal").hidden = true; });
+  $("btnConfirmExp").addEventListener("click", async () => {
+    $("expModal").hidden = true;
+    try {
+      const res = await req("POST", "/api/experimental", { enable: true });
+      state.config = null;
+      toast(res.reloading_kmod ? "正在以调速模式重载内核驱动…" : "已开启 N5 Pro 调速写入权限");
+      await refreshAll();
+      if (state.activeTab === "driver") await loadKmodStatus();
+    } catch (e) { toast(e.message, true); }
+  });
+
+  $("btnToggleExp").addEventListener("click", async () => {
+    const cur = Boolean(state.status && state.status.experimental_write);
+    if (!cur) { openExp(); return; }
+    try {
+      await req("POST", "/api/experimental", { enable: false });
+      state.config = null;
+      toast("已关闭实验性写入，全部风扇已交还 EC 自动");
+      await refreshAll();
+      await loadKmodStatus();
+    } catch (e) { toast(e.message, true); }
+  });
+
+  $("btnToggleDevport").addEventListener("click", async () => {
+    if (!state.config) return;
+    const nextVal = !state.config.allow_devport_fallback;
+    try {
+      const res = await req("PUT", "/api/config", { config: { allow_devport_fallback: nextVal } });
+      state.config = res.config;
+      if (res.config_rev != null) state.configRev = res.config_rev;
+      toast(nextVal ? "已启用 /dev/port 直通降级后端" : "已禁用 /dev/port 直通降级后端");
+      await refreshAll();
+      await loadKmodStatus();
+    } catch (e) { toast(e.message, true); }
+  });
+
+  document.querySelectorAll("#curveZoneTabs .seg-btn").forEach(b => {
+    b.addEventListener("click", () => { state.curveZone = b.dataset.cz; loadZoneIntoEditor(); });
+  });
+  ["zModeOverride", "zHyst", "zMinStart", "zRampUp", "zRampDn"].forEach(id => {
+    $(id).addEventListener("change", captureCurrentZoneDraft);
+  });
+  $("zFixed").addEventListener("input", () => {
+    $("zFixedLbl").textContent = $("zFixed").value + "%";
+    captureCurrentZoneDraft();
+  });
+  const applyPreset = name => {
+    const p = state.status && state.status.presets && state.status.presets[name];
+    if (!p) return;
+    state.draftCurve = p.zones[state.curveZone].map(pt => [Number(pt[0]), Number(pt[1])]);
+    captureCurrentZoneDraft();
+    renderCurveSvg();
+    toast(`已载入「${p.label}」至预览，点击「保存并应用」生效`);
+  };
+  $("btnApplyQuiet").addEventListener("click", () => applyPreset("quiet"));
+  $("btnApplyBal").addEventListener("click", () => applyPreset("balanced"));
+  $("btnApplyPerf").addEventListener("click", () => applyPreset("performance"));
+  $("btnSaveCurve").addEventListener("click", saveCurveZone);
+
+  $("btnStopTest").addEventListener("click", async () => {
+    try { await req("POST", "/api/test/stop", {}); toast("已中止自检"); await refreshAll(); }
+    catch (e) { toast(e.message, true); }
+  });
+
+  document.querySelectorAll(".hist-range").forEach(b => {
+    b.addEventListener("click", () => {
+      state.histHours = Number(b.dataset.hours);
+      document.querySelectorAll(".hist-range").forEach(x => x.classList.toggle("active", x === b));
+      loadHistory();
+    });
+  });
+
+  $("btnRefreshKmod").addEventListener("click", loadKmodStatus);
+  document.querySelectorAll("button[data-kact]").forEach(b => {
+    b.addEventListener("click", async () => {
+      try {
+        const res = await req("POST", "/api/kmod/action", { action: b.dataset.kact });
+        toast(res.message || "任务已启动");
+        await loadKmodStatus();
+      } catch (e) { toast(e.message, true); }
+    });
+  });
+  $("btnDiagDl").addEventListener("click", () => {
+    window.location.href = API + "/api/diag";
+  });
+
+  $("fsStallSwitch").addEventListener("click", () => {
+    state.stallEnabledDraft = !state.stallEnabledDraft;
+    $("fsStallSwitch").classList.toggle("on", state.stallEnabledDraft);
+  });
+
+  $("btnSaveSafety").addEventListener("click", async () => {
+    if (!state.config) return;
+    const failsafe = {
+      cpu_emergency_c: Number($("fsCpu").value),
+      hdd_emergency_c: Number($("fsHdd").value),
+      stall_detect_s: Number($("fsStallS").value),
+      stall_min_pwm_pct: Number($("fsStallPwm").value),
+      stall_detect_enabled: state.stallEnabledDraft
+    };
+    try {
+      const res = await req("PUT", "/api/config", { config: { failsafe } });
+      state.config = res.config;
+      if (res.config_rev != null) state.configRev = res.config_rev;
+      loadSafetyForm();
+      toast("安全保护阈值已保存");
+    } catch (e) { toast(e.message, true); }
+  });
+
+  await refreshAll();
+  setInterval(refreshAll, 2000);
+  setInterval(() => { if (state.activeTab === "history") loadHistory(); }, 15000);
+});
+</script>
+</body>
+</html>

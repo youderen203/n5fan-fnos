@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "driver_name": "minisforum_n5_it5571",
+  "chip_id": "0x5571",
+  "ports": {
+    "sio_index": "0x2e",
+    "sio_data": "0x2f",
+    "pmc1_data": "0x62",
+    "pmc1_cmd": "0x66",
+    "pmc2_data": "0x68",
+    "pmc2_cmd": "0x6c",
+    "pmc2_command": "0xd5",
+    "ec_read_command": "0x80"
+  },
+  "boards": [
+    {
+      "id": "n5_f8naa",
+      "label": "Minisforum N5 / F8NAA",
+      "product_names": ["N5"],
+      "board_names": ["F8NAA"],
+      "validated": true,
+      "experimental": false
+    },
+    {
+      "id": "n5_pro_f8naa",
+      "label": "Minisforum N5 Pro / F8NAA",
+      "product_names": ["N5 PRO"],
+      "board_names": ["F8NAA"],
+      "validated": false,
+      "experimental": true
+    },
+    {
+      "id": "n5_air_f8nab",
+      "label": "Minisforum N5 Air / F8NAB",
+      "product_names": ["N5A", "N5 AIR"],
+      "board_names": ["F8NAB"],
+      "validated": false,
+      "experimental": true
+    }
+  ],
+  "fans": [
+    {
+      "id": "cpu",
+      "channel": 1,
+      "name": "CPU 风扇",
+      "short_name": "CPU",
+      "hw_desc": "DCR1 / TACH1",
+      "has_tach": true,
+      "rpm_low_cmd": "0x18",
+      "rpm_high_cmd": "0x19",
+      "curve_temp_cmds": ["0x22", "0x24", "0x26", "0x28"],
+      "curve_temp_override_c": [5, 10, 15, 20],
+      "pwm_write_cmds": ["0x23", "0x25", "0x27", "0x29"],
+      "manual_action_cmd": "0x20",
+      "auto_action_cmd": "0x21"
+    },
+    {
+      "id": "ssd",
+      "channel": 2,
+      "name": "SSD 风扇",
+      "short_name": "SSD",
+      "hw_desc": "DCR2 / TACH2",
+      "has_tach": true,
+      "rpm_low_cmd": "0x16",
+      "rpm_high_cmd": "0x17",
+      "pwm_write_cmds": ["0x2f"],
+      "manual_action_cmd": "0x2d",
+      "auto_action_cmd": "0x2e"
+    },
+    {
+      "id": "hdd",
+      "channel": 3,
+      "name": "HDD 硬盘仓风扇",
+      "short_name": "HDD",
+      "hw_desc": "DCR3+DCR4 双 92mm 共用 / TACH3",
+      "has_tach": true,
+      "rpm_low_cmd": "0x14",
+      "rpm_high_cmd": "0x15",
+      "pwm_write_cmds": ["0x2c"],
+      "manual_action_cmd": "0x2a",
+      "auto_action_cmd": "0x2b"
+    },
+    {
+      "id": "pcie",
+      "channel": 4,
+      "name": "PCIe 预留风扇",
+      "short_name": "PCIe",
+      "hw_desc": "DCR5（硬件无转速反馈）",
+      "has_tach": false,
+      "rpm_low_cmd": null,
+      "rpm_high_cmd": null,
+      "pwm_write_cmds": ["0x33", "0x35", "0x37", "0x39"],
+      "manual_action_cmd": "0x30",
+      "auto_action_cmd": "0x31"
+    }
+  ],
+  "ec_temps": [
+    { "id": "ec:cpu", "channel": 1, "reg": "0x09", "label": "EC CPU 温度" },
+    { "id": "ec:system", "channel": 2, "reg": "0x04", "label": "EC 系统温度" },
+    { "id": "ec:board", "channel": 3, "reg": "0x05", "label": "EC 主板温度" },
+    { "id": "ec:ambient", "channel": 4, "reg": "0x06", "label": "EC 环境温度" }
+  ]
+}

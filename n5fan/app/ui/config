@@ -1,0 +1,17 @@
+{
+  ".url": {
+    "n5fan.Application": {
+      "title": "N5 Pro 风扇控制",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/n5fan",
+      "gatewaySocket": "app.sock",
+      "url": "/app/n5fan",
+      "allUsers": false,
+      "control": {
+        "accessPerm": "readonly"
+      }
+    }
+  }
+}

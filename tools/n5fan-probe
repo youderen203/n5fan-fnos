@@ -1,0 +1,159 @@
+#!/bin/bash
+# ============================================================
+# n5fan-probe — 铭凡 N5 Pro (F8NAA) 风扇/EC 只读探测脚本
+#
+# 严格只读：不写任何 sysfs/EC/IO 端口，不加载/卸载内核模块，
+#           不唤醒休眠硬盘（smartctl -n standby），不改系统配置。
+# 唯一的写入：在 OUT 目录（默认 /tmp）生成报告与 tar.gz。
+#
+# 用法： sudo bash n5fan-probe [--samples N] [--out DIR]
+# ============================================================
+set -u
+
+SAMPLES=10
+OUTBASE=/tmp
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --samples) SAMPLES="$2"; shift 2 ;;
+    --out)     OUTBASE="$2"; shift 2 ;;
+    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    *) echo "unknown arg: $1"; exit 2 ;;
+  esac
+done
+
+[ "$(id -u)" -eq 0 ] || { echo "需要 root（读取 ACPI 表 / dmidecode / debugfs）"; exit 1; }
+
+TS="$(date +%Y%m%d-%H%M%S)"
+OUT="${OUTBASE}/n5fan-probe-${TS}"
+mkdir -p "${OUT}/acpi" "${OUT}/hwmon"
+REPORT="${OUT}/report.txt"
+
+have() { command -v "$1" >/dev/null 2>&1; }
+sec()  { printf '\n==================== %s ====================\n' "$*" >> "${REPORT}"; }
+run()  { printf '\n$ %s\n' "$*" >> "${REPORT}"; timeout 20 bash -c "$*" >> "${REPORT}" 2>&1; }
+cat_if() { for f in "$@"; do [ -r "$f" ] && printf '%s = %s\n' "$f" "$(tr -d '\0' < "$f" 2>/dev/null | head -c 400)" >> "${REPORT}"; done; }
+
+echo "输出目录: ${OUT}"
+: > "${REPORT}"
+
+# ---------- 1. 平台身份 ----------
+sec "1. DMI / BIOS / EC 版本"
+cat_if /sys/class/dmi/id/{sys_vendor,product_name,product_version,product_sku,board_vendor,board_name,board_version,bios_vendor,bios_version,bios_date,bios_release,ec_firmware_release}
+have dmidecode && run "dmidecode -t 0 -t 1 -t 2 -t 11"
+
+sec "2. 系统 / 内核"
+run "uname -a"
+run "cat /etc/os-release"
+run "cat /proc/cmdline"
+run "cat /proc/cpuinfo | grep -m1 'model name'"
+cat_if /sys/kernel/security/lockdown
+have mokutil && run "mokutil --sb-state"
+run "ls /sys/firmware/efi/efivars 2>/dev/null | grep -i SecureBoot"
+run "systemd-detect-virt 2>/dev/null"
+
+# ---------- 3. 内核能力（决定 HAL 后端） ----------
+sec "3. 内核配置与模块能力"
+KCFG=""
+for c in /boot/config-"$(uname -r)" /proc/config.gz; do [ -r "$c" ] && KCFG="$c" && break; done
+echo "kernel config: ${KCFG:-<未找到>}" >> "${REPORT}"
+if [ -n "${KCFG}" ]; then
+  if [[ "${KCFG}" == *.gz ]]; then CAT="zcat"; else CAT="cat"; fi
+  run "${CAT} ${KCFG} | grep -E '^(# )?CONFIG_(ACPI_EC_DEBUGFS|DEVPORT|DEVMEM|STRICT_DEVMEM|IO_STRICT_DEVMEM|HWMON|SENSORS_K10TEMP|SENSORS_DRIVETEMP|SENSORS_IT87|SENSORS_NCT6775|ACPI_WMI|DEBUG_FS|SECURITY_LOCKDOWN_LSM|MODULE_SIG_FORCE|MODULE_SIG)[ =]'"
+fi
+for m in ec_sys acpi_call drivetemp k10temp it87 nct6775 minisforum_n5 minisforum-n5-it5571 it5571 n5_it5571; do
+  printf '\n-- modinfo %s\n' "$m" >> "${REPORT}"
+  modinfo "$m" 2>&1 | grep -E '^(filename|version|description|author|parm|alias:.*dmi)' >> "${REPORT}" || true
+done
+run "lsmod | grep -iE 'ec_sys|acpi_call|hwmon|k10temp|drivetemp|it87|nct|minis|5571|wmi|amdgpu|nvme'"
+run "ls -d /lib/modules/\$(uname -r)/build 2>&1; ls /usr/src 2>&1"
+run "find /lib/modules/\$(uname -r) -iname '*minis*' -o -iname '*5571*' -o -iname 'ec_sys*' -o -iname 'acpi_call*' 2>/dev/null"
+have dkms && run "dkms status"
+run "ls -la /dev/port /dev/mem 2>&1"
+run "ls -la /sys/kernel/debug/ec/ 2>&1; ls -la /sys/kernel/debug/ec/ec0 2>&1"
+
+sec "4. 运行时依赖"
+for b in python3 docker gcc make iasl acpidump sensors smartctl hdparm lspci dmidecode stress-ng ipmitool; do
+  printf '%-10s %s\n' "$b" "$(command -v "$b" || echo '-')" >> "${REPORT}"
+done
+have python3 && run "python3 --version"
+have docker && run "docker version --format '{{.Server.Version}}'"
+
+# ---------- 5. ACPI ----------
+sec "5. ACPI 表（二进制拷贝到 acpi/）"
+if [ -d /sys/firmware/acpi/tables ]; then
+  for t in /sys/firmware/acpi/tables/* /sys/firmware/acpi/tables/dynamic/*; do
+    [ -f "$t" ] || continue
+    n="$(basename "$t")"; [[ "$t" == */dynamic/* ]] && n="dyn_${n}"
+    cat "$t" > "${OUT}/acpi/${n}.dat" 2>/dev/null
+  done
+  run "ls -la ${OUT}/acpi"
+  if have iasl; then
+    ( cd "${OUT}/acpi" && iasl -e SSDT*.dat -d DSDT.dat >/dev/null 2>&1; for s in SSDT*.dat; do iasl -d "$s" >/dev/null 2>&1; done )
+    run "grep -nE 'OperationRegion|PNP0C09|PNP0C0B|_FAN|FAN|PWM|TACH|RPM|_HID.*(INT|MSFT|ITE)|SystemIO, 0x(2E|4E|62|66)' ${OUT}/acpi/*.dsl | head -400"
+  else
+    echo "iasl 不存在，ACPI 表将在本地离线反编译" >> "${REPORT}"
+    run "strings -n 4 ${OUT}/acpi/DSDT.dat | grep -iE 'FAN|PWM|TACH|RPM|ECRM|ERAM|PNP0C09' | sort | uniq -c | sort -rn | head -80"
+  fi
+fi
+run "ls /sys/bus/acpi/devices/ | grep -iE 'PNP0C09|PNP0C0B|PNP0C14|INT3400|PNP0C0A'"
+for d in /sys/bus/acpi/devices/PNP0C09:* /sys/bus/acpi/devices/PNP0C14:*; do
+  [ -d "$d" ] && cat_if "$d/path" "$d/hid" "$d/uid" "$d/status"
+done
+run "ls /sys/bus/wmi/devices/ 2>&1"
+run "cat /proc/ioports | grep -iE '0062|0066|002e|004e|ec|pnp|it8|nct'"
+
+# ---------- 6. EC RAM（仅当 debugfs 已存在时只读拷贝；不加载 ec_sys） ----------
+sec "6. EC RAM 只读快照"
+if [ -r /sys/kernel/debug/ec/ec0/io ]; then
+  for i in 1 2 3; do
+    cat /sys/kernel/debug/ec/ec0/io > "${OUT}/ec_ram_idle_${i}.bin" 2>/dev/null && sleep 2
+  done
+  have xxd && run "xxd ${OUT}/ec_ram_idle_1.bin"
+else
+  echo "/sys/kernel/debug/ec/ec0/io 不可用（ec_sys 未加载）。本脚本不主动加载模块。" >> "${REPORT}"
+fi
+
+# ---------- 7. hwmon 全量 + 采样 ----------
+sec "7. hwmon 设备"
+for h in /sys/class/hwmon/hwmon*; do
+  [ -d "$h" ] || continue
+  name="$(cat "$h/name" 2>/dev/null)"
+  printf '\n[%s] name=%s dev=%s\n' "$(basename "$h")" "$name" "$(readlink -f "$h/device" 2>/dev/null)" >> "${REPORT}"
+  for f in "$h"/{temp,fan,pwm,in,curr,power}*; do
+    [ -f "$f" ] && [ -r "$f" ] && printf '  %-22s %s\n' "$(basename "$f")" "$(cat "$f" 2>/dev/null)" >> "${REPORT}"
+  done
+done
+echo "采样 ${SAMPLES} 次（间隔 1s）→ hwmon/samples.csv"
+{
+  hdr="ts"; for f in /sys/class/hwmon/hwmon*/{temp*_input,fan*_input,pwm[0-9]}; do [ -r "$f" ] && hdr="${hdr},$(basename "$(dirname "$f")"):$(cat "$(dirname "$f")/name" 2>/dev/null):$(basename "$f")"; done
+  echo "$hdr"
+  for _ in $(seq 1 "${SAMPLES}"); do
+    row="$(date +%s)"; for f in /sys/class/hwmon/hwmon*/{temp*_input,fan*_input,pwm[0-9]}; do [ -r "$f" ] && row="${row},$(cat "$f" 2>/dev/null)"; done
+    echo "$row"; sleep 1
+  done
+} > "${OUT}/hwmon/samples.csv"
+have sensors && run "sensors"
+
+# ---------- 8. 存储温度（不唤醒） ----------
+sec "8. 磁盘（不唤醒休眠盘）"
+run "lsblk -d -o NAME,MODEL,SIZE,ROTA,TRAN,STATE"
+if have smartctl; then
+  for d in /dev/sd? /dev/nvme?n1; do
+    [ -b "$d" ] || continue
+    printf '\n-- %s\n' "$d" >> "${REPORT}"
+    timeout 15 smartctl -n standby -A -i "$d" 2>&1 | grep -iE 'Device Model|Model Number|Temperature|Airflow|STANDBY|Composite' >> "${REPORT}"
+  done
+fi
+
+# ---------- 9. PCI / 日志 ----------
+sec "9. PCI"
+have lspci && run "lspci -nn"
+sec "10. 内核日志（EC/ACPI/hwmon 相关）"
+run "dmesg 2>/dev/null | grep -iE 'ACPI.*EC|EC: |PNP0C09|hwmon|it87|nct6775|k10temp|lockdown|ACPI (Error|BIOS)|minis|5571' | tail -150"
+
+# ---------- 11. 打包 ----------
+tar -C "${OUTBASE}" -czf "${OUT}.tar.gz" "$(basename "${OUT}")"
+echo
+echo "完成。请把以下文件拷回："
+echo "  ${OUT}.tar.gz"
+ls -la "${OUT}.tar.gz"

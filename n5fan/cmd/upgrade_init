@@ -1,0 +1,57 @@
+#!/bin/bash
+# ============================================================
+# cmd/upgrade_init — 升级前：停看门狗与守护进程，恢复 EC 自动
+# ============================================================
+set -uo pipefail
+
+APPDEST="${TRIM_APPDEST:-/var/apps/n5fan/target}"
+PKGVAR="${TRIM_PKGVAR:-/var/apps/n5fan/var}"
+PKGETC="${TRIM_PKGETC:-/var/apps/n5fan/etc}"
+
+mkdir -p "${PKGVAR}" "${PKGETC}" 2>/dev/null || true
+chmod 700 "${PKGVAR}" "${PKGETC}" 2>/dev/null || true
+: > "${PKGVAR}/watchdog.stop" 2>/dev/null || true
+
+stop_pidfile() {
+  local pf="$1" wait_s="$2" pid i=0
+  [ -f "${pf}" ] || return 0
+  pid="$(tr -d '[:space:]' < "${pf}" 2>/dev/null || true)"
+  if [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null; then
+    kill -TERM "${pid}" 2>/dev/null || true
+    while kill -0 "${pid}" 2>/dev/null && [ "${i}" -lt "${wait_s}" ]; do
+      sleep 1
+      i=$((i + 1))
+    done
+    kill -KILL "${pid}" 2>/dev/null || true
+  fi
+  rm -f "${pf}"
+}
+
+stop_pidfile "${PKGVAR}/watchdog.pid" 2
+stop_pidfile "${PKGVAR}/n5fand.pid" 6
+
+if command -v pkill >/dev/null 2>&1; then
+  pkill -TERM -f "${APPDEST}/scripts/n5fan-watchdog" 2>/dev/null || true
+  pkill -TERM -f "${APPDEST}/server/n5fand.py" 2>/dev/null || true
+  sleep 0.5
+  pkill -KILL -f "${APPDEST}/scripts/n5fan-watchdog" 2>/dev/null || true
+  pkill -KILL -f "${APPDEST}/server/n5fand.py" 2>/dev/null || true
+fi
+
+if [ -f "${APPDEST}/scripts/n5fan-restore" ]; then
+  TRIM_APPDEST="${APPDEST}" TRIM_PKGVAR="${PKGVAR}" \
+    bash "${APPDEST}/scripts/n5fan-restore" >/dev/null 2>&1 || true
+fi
+
+# 升级前对用户配置（全部四区曲线与扫频校准数据）做双份校验备份，防止升级过程丢失
+if [ -s "${PKGVAR}/config.json" ]; then
+  if python3 -c 'import json,sys; d=json.load(open(sys.argv[1],"r",encoding="utf-8")); assert isinstance(d,dict) and isinstance(d.get("zones"),dict)' "${PKGVAR}/config.json" 2>/dev/null; then
+    cp -f "${PKGVAR}/config.json" "${PKGVAR}/config.json.bak" 2>/dev/null || true
+    cp -f "${PKGVAR}/config.json" "${PKGETC}/config.json" 2>/dev/null || true
+    cp -f "${PKGVAR}/config.json" "${PKGETC}/config.json.upgrade-bak" 2>/dev/null || true
+    chmod 600 "${PKGVAR}/config.json" "${PKGVAR}/config.json.bak" "${PKGETC}/config.json" "${PKGETC}/config.json.upgrade-bak" 2>/dev/null || true
+  fi
+fi
+
+rm -f "${APPDEST}/app.sock" "${PKGVAR}/watchdog.stop" 2>/dev/null || true
+exit 0

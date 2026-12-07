@@ -1,0 +1,70 @@
+#!/bin/bash
+# ============================================================
+# n5fan-restore — 无条件交还全部风扇通道给主板 EC/BIOS 自动控制
+# 独立运行，不依赖 n5fand 守护进程，可在停止/崩溃/看门狗/卸载时安全调用。
+# ============================================================
+set -u
+
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+# shellcheck source=n5fan-lib
+[ -f "${SCRIPT_DIR}/n5fan-lib" ] && source "${SCRIPT_DIR}/n5fan-lib"
+
+RESTORED_VIA=""
+ERRORS=0
+
+# 1) 优先通过已加载的 minisforum_n5_it5571 hwmon 节点写 pwm[1-4]_enable = 2
+for h in /sys/class/hwmon/hwmon*; do
+  [ -d "${h}" ] || continue
+  name="$(cat "${h}/name" 2>/dev/null || true)"
+  if [ "${name}" = "minisforum_n5_it5571" ]; then
+    RESTORED_VIA="hwmon:${h}"
+    for ch in 1 2 3 4; do
+      f="${h}/pwm${ch}_enable"
+      if [ -w "${f}" ]; then
+        if ! printf '2\n' > "${f}" 2>/dev/null; then
+          echo "[n5fan-restore] 写入 ${f}=2 失败" >&2
+          ERRORS=$((ERRORS + 1))
+        fi
+      fi
+    done
+  fi
+done
+
+# 2) 若 hwmon 未加载且在受支持的 F8NAA/F8NAB 主板上，尝试通过直通后端发送 EC 自动命令
+if [ -z "${RESTORED_VIA}" ] && n5_is_supported_board && command -v python3 >/dev/null 2>&1; then
+  if [ -e /dev/port ] && [ -d "${N5FAN_APP_ROOT}/server" ]; then
+    python3 - "${N5FAN_APP_ROOT}" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from server.hal.dmi import detect_dmi
+from server.hal.backend_devport import DevportBackend
+
+board = detect_dmi()
+if board.supported:
+    dp = DevportBackend(board=board, experimental_write=True)
+    if dp.available:
+        errs = dp.force_auto_all()
+        dp.close()
+        if errs:
+            sys.stderr.write("[n5fan-restore] devport errors: " + ", ".join(errs) + "\n")
+            sys.exit(1)
+        print("[n5fan-restore] 已通过 IT5571 PMC2 交还全部风扇至 EC 自动模式")
+        sys.exit(0)
+    dp.close()
+PY
+    rc=$?
+    if [ "${rc}" -eq 0 ]; then
+      RESTORED_VIA="devport"
+    fi
+  fi
+fi
+
+if [ -n "${RESTORED_VIA}" ] && [ "${ERRORS}" -eq 0 ]; then
+  echo "[n5fan-restore] 全部风扇已交还主板 EC 自动控制 (${RESTORED_VIA})"
+  exit 0
+elif [ -z "${RESTORED_VIA}" ]; then
+  echo "[n5fan-restore] 未检测到已加载的风扇驱动或直通端口，EC 保持默认自动策略"
+  exit 0
+else
+  exit 1
+fi

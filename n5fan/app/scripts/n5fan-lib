@@ -1,0 +1,52 @@
+#!/bin/bash
+# ============================================================
+# n5fan-lib — 公共路径与辅助函数（由其他脚本 source）
+# ============================================================
+
+N5FAN_APP_ROOT="${TRIM_APPDEST:-$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)}"
+N5FAN_PKGVAR="${TRIM_PKGVAR:-/var/apps/n5fan/var}"
+N5FAN_KMOD_SRC="${N5FAN_APP_ROOT}/kmod"
+N5FAN_SCRIPTS="${N5FAN_APP_ROOT}/scripts"
+N5FAN_SERVER="${N5FAN_APP_ROOT}/server"
+N5FAN_SOCKET="${N5FAN_APP_ROOT}/app.sock"
+N5FAN_MODNAME="minisforum_n5_it5571"
+
+n5_norm_bool() {
+  local v
+  v="$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+  case "${v}" in
+    true|1|yes|on|是) echo "true" ;;
+    *) echo "false" ;;
+  esac
+}
+
+n5_read_dmi() {
+  local f="/sys/class/dmi/id/$1"
+  [ -r "${f}" ] && tr -d '\0\r\n' < "${f}" 2>/dev/null || true
+}
+
+n5_is_supported_board() {
+  local board
+  board="$(n5_read_dmi board_name | tr '[:lower:]' '[:upper:]' | sed 's/^ *//;s/ *$//')"
+  case "${board}" in
+    F8NAA|F8NAB) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+n5_config_bool() {
+  local key="$1" def="${2:-false}" cfg="${N5FAN_PKGVAR}/config.json"
+  if [ -r "${cfg}" ] && command -v python3 >/dev/null 2>&1; then
+    python3 -c '
+import json, sys
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as fh:
+        d = json.load(fh)
+    v = d.get(sys.argv[2], sys.argv[3] == "true")
+    print("true" if bool(v) else "false")
+except Exception:
+    print(sys.argv[3])
+' "${cfg}" "${key}" "${def}" 2>/dev/null && return 0
+  fi
+  echo "${def}"
+}

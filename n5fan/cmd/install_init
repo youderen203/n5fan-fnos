@@ -1,0 +1,50 @@
+#!/bin/bash
+# ============================================================
+# cmd/install_init — 安装前只读检查（python3 + 主板 DMI 校验）
+# ============================================================
+set -uo pipefail
+
+msg() { echo "$*" >&2; }
+fail_hint() { echo "$*" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}" 2>/dev/null || true; }
+
+if ! command -v python3 >/dev/null 2>&1; then
+  fail_hint "系统缺少 python3，无法运行 N5 Pro 风扇控制守护进程与 Web 后端。"
+  exit 1
+fi
+
+BOARD=""
+PROD=""
+[ -r /sys/class/dmi/id/board_name ] && BOARD="$(tr -d '\0\r\n' < /sys/class/dmi/id/board_name 2>/dev/null | sed 's/^ *//;s/ *$//')"
+[ -r /sys/class/dmi/id/product_name ] && PROD="$(tr -d '\0\r\n' < /sys/class/dmi/id/product_name 2>/dev/null | sed 's/^ *//;s/ *$//')"
+BOARD_UP="$(printf '%s' "${BOARD}" | tr '[:lower:]' '[:upper:]')"
+PROD_UP="$(printf '%s' "${PROD}" | tr '[:lower:]' '[:upper:]')"
+
+# 校验主板白名单（F8NAA = N5/N5 Pro，F8NAB = N5 Air）
+case "${BOARD_UP}" in
+  F8NAA*|F8NAB*)
+    msg "检测到受支持主板: ${PROD:-unknown} / ${BOARD}"
+    ;;
+  *)
+    case "${PROD_UP}" in
+      *N5*)
+        msg "警告：产品名包含 N5 (${PROD}) 但主板名 (${BOARD:-未知}) 不在标准 F8NAA/F8NAB 列表，安装后将以只读模式运行。"
+        ;;
+      *)
+        fail_hint "硬件不匹配：本应用仅适用于铭凡 N5 / N5 Pro (主板 F8NAA) 或 N5 Air (主板 F8NAB)。当前检测到主板='${BOARD:-未知}'，产品='${PROD:-未知}'，为防止误操作 EC 寄存器已中止安装。"
+        exit 1
+        ;;
+    esac
+    ;;
+esac
+
+if [ -d /sys/firmware/efi ] && command -v mokutil >/dev/null 2>&1; then
+  if mokutil --sb-state 2>/dev/null | grep -qi 'SecureBoot enabled'; then
+    msg "警告：Secure Boot 当前已开启，未签名内核驱动无法加载，请先在 BIOS 关闭 Secure Boot。"
+  fi
+fi
+
+if [ ! -d "/lib/modules/$(uname -r)/build" ]; then
+  msg "提示：当前系统缺少内核头文件 /lib/modules/$(uname -r)/build，将优先使用 IT5571 零编译直通后端，也可稍后在应用页面安装头文件编译驱动。"
+fi
+
+exit 0

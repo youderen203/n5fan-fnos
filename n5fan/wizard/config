@@ -1,0 +1,29 @@
+[
+  {
+    "stepTitle": "驱动与后端配置",
+    "items": [
+      {
+        "type": "switch",
+        "field": "experimental_write",
+        "label": "N5 Pro / N5 Air 实验性 PWM 调速写入权限",
+        "initValue": "false"
+      },
+      {
+        "type": "switch",
+        "field": "auto_build_kmod",
+        "label": "内核升级或模块缺失时自动编译 minisforum_n5_it5571",
+        "initValue": "true"
+      },
+      {
+        "type": "switch",
+        "field": "allow_devport_fallback",
+        "label": "允许在未加载内核驱动时使用 /dev/port 零编译直通后端",
+        "initValue": "true"
+      },
+      {
+        "type": "tips",
+        "helpText": "关闭实验性 PWM 写入时，系统会立即将全部风扇交还主板 EC 自动控制。"
+      }
+    ]
+  }
+]

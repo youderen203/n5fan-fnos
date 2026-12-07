@@ -1,0 +1,61 @@
+#!/bin/bash
+# ============================================================
+# cmd/config_callback — 配置变更后：更新 config.json 并按需重载模块
+# ============================================================
+set -uo pipefail
+
+APPDEST="${TRIM_APPDEST:-/var/apps/n5fan/target}"
+PKGVAR="${TRIM_PKGVAR:-/var/apps/n5fan/var}"
+PKGETC="${TRIM_PKGETC:-/var/apps/n5fan/etc}"
+
+norm_bool() {
+  local v
+  v="$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+  case "${v}" in true|1|yes|on|是) echo "true" ;; *) echo "false" ;; esac
+}
+
+EXP_WRITE="$(norm_bool "${experimental_write:-false}")"
+AUTO_BUILD="$(norm_bool "${auto_build_kmod:-true}")"
+ALLOW_DEVPORT="$(norm_bool "${allow_devport_fallback:-true}")"
+
+python3 - "${APPDEST}" "${PKGVAR}" "${PKGETC}" "${EXP_WRITE}" "${AUTO_BUILD}" "${ALLOW_DEVPORT}" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from server.config_store import ConfigStore
+
+appdest, pkgvar, pkgetc, exp_w, auto_b, allow_dp = sys.argv[1:7]
+store = ConfigStore(state_dir=pkgvar, data_dir=f"{appdest}/data", etc_dir=pkgetc)
+patch = {
+    "experimental_write": (exp_w == "true"),
+    "auto_build_kmod": (auto_b == "true"),
+    "allow_devport_fallback": (allow_dp == "true"),
+}
+if not patch["experimental_write"]:
+    patch["mode"] = "ec_auto"
+store.patch(patch, preserve_calibration=True)
+PY
+
+if [ "${EXP_WRITE}" = "false" ] && [ -x "${APPDEST}/scripts/n5fan-restore" ]; then
+  TRIM_APPDEST="${APPDEST}" TRIM_PKGVAR="${PKGVAR}" \
+    bash "${APPDEST}/scripts/n5fan-restore" >/dev/null 2>&1 || true
+fi
+
+if grep -q '^minisforum_n5_it5571 ' /proc/modules 2>/dev/null && [ -x "${APPDEST}/scripts/n5fan-kmod" ]; then
+  if [ "${EXP_WRITE}" = "true" ]; then
+    TRIM_APPDEST="${APPDEST}" TRIM_PKGVAR="${PKGVAR}" \
+      bash "${APPDEST}/scripts/n5fan-kmod" load --experimental-write >/dev/null 2>&1 || true
+  else
+    TRIM_APPDEST="${APPDEST}" TRIM_PKGVAR="${PKGVAR}" \
+      bash "${APPDEST}/scripts/n5fan-kmod" load >/dev/null 2>&1 || true
+  fi
+fi
+
+# 通知运行中的 n5fand 热重载配置与硬件后端
+if [ -f "${PKGVAR}/n5fand.pid" ]; then
+  pid="$(tr -d '[:space:]' < "${PKGVAR}/n5fand.pid" 2>/dev/null || true)"
+  if [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null; then
+    kill -HUP "${pid}" 2>/dev/null || true
+  fi
+fi
+
+exit 0

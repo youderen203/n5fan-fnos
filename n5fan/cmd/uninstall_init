@@ -1,0 +1,66 @@
+#!/bin/bash
+# ============================================================
+# cmd/uninstall_init — 卸载前：停服务 → 交还 EC 自动 → 卸载内核模块 → 清残留
+# ============================================================
+set -uo pipefail
+
+APPDEST="${TRIM_APPDEST:-/var/apps/n5fan/target}"
+PKGVAR="${TRIM_PKGVAR:-/var/apps/n5fan/var}"
+
+mkdir -p "${PKGVAR}" 2>/dev/null || true
+: > "${PKGVAR}/watchdog.stop" 2>/dev/null || true
+
+stop_pidfile() {
+  local pf="$1" wait_s="$2" pid i=0
+  [ -f "${pf}" ] || return 0
+  pid="$(tr -d '[:space:]' < "${pf}" 2>/dev/null || true)"
+  if [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null; then
+    kill -TERM "${pid}" 2>/dev/null || true
+    while kill -0 "${pid}" 2>/dev/null && [ "${i}" -lt "${wait_s}" ]; do
+      sleep 1
+      i=$((i + 1))
+    done
+    kill -KILL "${pid}" 2>/dev/null || true
+  fi
+  rm -f "${pf}"
+}
+
+# 1) 先停看门狗，再优雅停 n5fand（留足时间执行退出恢复钩子）
+stop_pidfile "${PKGVAR}/watchdog.pid" 2
+stop_pidfile "${PKGVAR}/n5fand.pid" 6
+
+# 兜底清理可能丢失 PID 文件的本应用残留进程
+if command -v pkill >/dev/null 2>&1; then
+  pkill -TERM -f "${APPDEST}/scripts/n5fan-watchdog" 2>/dev/null || true
+  pkill -TERM -f "${APPDEST}/server/n5fand.py" 2>/dev/null || true
+  pkill -TERM -f "${APPDEST}/scripts/n5fan-kmod" 2>/dev/null || true
+  sleep 0.5
+  pkill -KILL -f "${APPDEST}/scripts/n5fan-watchdog" 2>/dev/null || true
+  pkill -KILL -f "${APPDEST}/server/n5fand.py" 2>/dev/null || true
+fi
+
+# 2) 无条件交还全部风扇给主板 EC 自动控制
+if [ -f "${APPDEST}/scripts/n5fan-restore" ]; then
+  TRIM_APPDEST="${APPDEST}" TRIM_PKGVAR="${PKGVAR}" \
+    bash "${APPDEST}/scripts/n5fan-restore" >/dev/null 2>&1 || true
+fi
+
+# 3) 卸载 minisforum_n5_it5571 内核驱动模块
+if [ -f "${APPDEST}/scripts/n5fan-kmod" ]; then
+  TRIM_APPDEST="${APPDEST}" TRIM_PKGVAR="${PKGVAR}" \
+    bash "${APPDEST}/scripts/n5fan-kmod" unload >/dev/null 2>&1 || true
+elif grep -q '^minisforum_n5_it5571 ' /proc/modules 2>/dev/null; then
+  rmmod minisforum_n5_it5571 2>/dev/null || true
+fi
+
+# 4) 若曾自动构建本应用专属编译镜像 n5fan-build:latest，一并清理（不碰其他镜像）
+if command -v docker >/dev/null 2>&1; then
+  docker image rm -f n5fan-build:latest >/dev/null 2>&1 || true
+fi
+
+# 5) 清理 socket、锁文件及临时编译目录
+rm -f "${APPDEST}/app.sock" "${PKGVAR}/watchdog.stop" \
+      /run/n5fan-io.lock /tmp/n5fan-io.lock 2>/dev/null || true
+rm -rf /tmp/n5fan-kmod-build.* 2>/dev/null || true
+
+exit 0

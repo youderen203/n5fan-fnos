@@ -1,0 +1,10 @@
+{
+  "usr-local-linker": {
+    "bin": [
+      "scripts/n5fanctl",
+      "scripts/n5fan-restore",
+      "scripts/n5fan-kmod",
+      "scripts/n5fan-probe"
+    ]
+  }
+}
