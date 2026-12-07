@@ -109,6 +109,8 @@ bash build.sh
 | [**`lm-sensors` Issue #400**](https://github.com/lm-sensors/lm-sensors/issues/400) | lm-sensors 社区贡献者 | 公开社区讨论 | ITE IT5571 嵌入式控制器在 Linux 下的前期调研参考 |
 | [**`smartmontools`**](https://www.smartmontools.org/) (`smartctl`) / `hdparm` | smartmontools / Linux 社区 | `GPL-2.0+` / BSD | 运行时外部 CLI 调用（`-n standby` 免唤醒读取机械硬盘温度，未打包分发） |
 
+> **AI 辅助开发声明与致谢**：本仓库的应用代码、前端界面、运维脚本、自动化单元测试及文档在人工需求设计、实机调试与验收的基础上，均借助 AI 编程助手协作生成与优化（底层驱动与硬件协议严格衍生自 `ltdstudio/minisforum-n5-it5571` 并已完成实机四区验证与 9/9 单元测试）；特此公开说明并向 AI 助手的协助表示感谢，欢迎社区审阅源码与提交改进。
+
 ---
 
 ## 开源许可证与免责声明 / License & Disclaimer
